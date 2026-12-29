@@ -1,14 +1,17 @@
-"""Document Ingestion and Vectorization Pipeline using ChromaDB.
+"""Document Ingestion and Vectorization Pipeline using ChromaDB + Multilingual Semantic Embeddings.
 
-Maps to Sprints Curriculum:
-- Sprint 1, Module 1: Loads Sprints curriculum markdown files, splits them into
-  overlapping semantic chunks with module/sprint metadata, vectorizes them using a
-  sub-10ms deterministic local embedding function, and indexes them into ChromaDB
-  to guarantee <1000ms context retrieval latency.
+Supports three pluggable embedding engines (configured via `EMBEDDING_BACKEND`):
+1. `semantic` (`SentenceTransformerEmbeddingFunction`): True 384-dim multilingual neural
+   embeddings (`paraphrase-multilingual-MiniLM-L12-v2` by default) supporting Arabic & English
+   natively when `sentence-transformers` is installed.
+2. `openai` (`OpenAICompatibleEmbeddingFunction`): Remote embeddings via any OpenAI-compatible
+   `/v1/embeddings` API (`EMBEDDING_API_URL`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL`).
+3. `fast` (`SprintsFastEmbeddingFunction`): Upgraded Unicode/Arabic-aware word + character
+   n-gram hashing embedder for sub-10ms deterministic offline execution.
 
-Note: Uses `chromadb.PersistentClient` natively; includes an automatic ChromaDB-API-
-compatible persistent SQLite/JSON fallback if the host OS Application Control policy
-blocks `chromadb`'s native gRPC/Rust binary extensions.
+In `auto` mode (default), attempts local cached `SentenceTransformer` first (zero network
+delay, or downloads if `TALENTFLOW_DOWNLOAD_EMBEDDINGS=true`), falling back transparently
+to the multilingual-tokenized `SprintsFastEmbeddingFunction`.
 """
 
 from __future__ import annotations
@@ -16,50 +19,80 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from sprints_orchestrator.config import DEFAULT_CONFIG, OrchestratorConfig
 
 try:
     import chromadb  # type: ignore[import-untyped]
-    from chromadb.api.types import Documents, EmbeddingFunction, Embeddings  # type: ignore[import-untyped]
 
     _CHROMADB_AVAILABLE = True
 except Exception:
     chromadb = None  # type: ignore[assignment]
-    Documents = list[str]  # type: ignore[misc]
-    Embeddings = list[list[float]]  # type: ignore[misc]
-    EmbeddingFunction = object  # type: ignore[misc, assignment]
     _CHROMADB_AVAILABLE = False
 
 
-class SprintsFastEmbeddingFunction:
-    """Deterministic, zero-network n-gram hashing embedder for sub-10ms ChromaDB retrieval.
+_ST_MODEL_CACHE: dict[str, Any] = {}
 
-    Produces L2-normalized dense vectors combining word unigrams and bigrams so cosine
-    similarity reliably retrieves exact Sprints curriculum modules offline while meeting
-    the <1000ms latency SLA by >100x margin.
+# Arabic normalization table (alef variants, taa marbuta, alef maqsura, diacritics)
+_ARABIC_DIACRITICS = re.compile(r"[\u0617-\u061A\u064B-\u0652\u0670]")
+_ARABIC_NORM_MAP = str.maketrans(
+    {
+        "أ": "ا",
+        "إ": "ا",
+        "آ": "ا",
+        "ة": "ه",
+        "ى": "ي",
+        "ؤ": "و",
+        "ئ": "ي",
+    }
+)
+
+
+def normalize_multilingual_text(text: str) -> str:
+    """Normalize Arabic diacritics/variants and lowercase Latin text for consistent indexing."""
+    cleaned = _ARABIC_DIACRITICS.sub("", text.lower())
+    return cleaned.translate(_ARABIC_NORM_MAP)
+
+
+class SprintsFastEmbeddingFunction:
+    """Unicode & Arabic-aware deterministic n-gram hashing embedder for sub-10ms retrieval.
+
+    Produces L2-normalized 384-dim dense vectors combining word unigrams, bigrams, and
+    character 3-grams across both Latin and Arabic scripts.
     """
 
     def __init__(self, dim: int = 384) -> None:
         self.dim = dim
+        self.backend_id = "fast-multilingual-hash"
+        self.model_id = f"sprints-multilingual-hash-{dim}d"
 
     def _embed_one(self, text: str) -> list[float]:
         vec = [0.0] * self.dim
-        tokens = re.findall(r"[a-z0-9_]+", text.lower())
+        norm_text = normalize_multilingual_text(text)
+        tokens = re.findall(r"[^\W_]+", norm_text, flags=re.UNICODE)
         if not tokens:
             return vec
 
-        features = list(tokens) + [f"{tokens[i]}_{tokens[i+1]}" for i in range(len(tokens) - 1)]
-        for feat in features:
+        features: list[tuple[str, float]] = [(t, 1.0) for t in tokens]
+        features.extend((f"{tokens[i]}_{tokens[i + 1]}", 1.5) for i in range(len(tokens) - 1))
+        # Character 3-grams enable morphological matching for Arabic & English inflections
+        for tok in tokens:
+            if len(tok) >= 4:
+                for i in range(len(tok) - 2):
+                    features.append((f"c3:{tok[i : i + 3]}", 0.35))
+
+        for feat, weight in features:
             digest = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
             idx = int.from_bytes(digest[:4], "little") % self.dim
             sign = 1.0 if (digest[4] & 1) == 0 else -1.0
-            weight = 1.5 if "_" in feat else 1.0
             vec[idx] += sign * weight
 
         norm = math.sqrt(sum(v * v for v in vec)) or 1.0
@@ -68,14 +101,7 @@ class SprintsFastEmbeddingFunction:
     def __call__(self, input: list[str]) -> list[list[float]]:
         return [self._embed_one(doc) for doc in input]
 
-    # --- ChromaDB EmbeddingFunction contract (required since chromadb 0.6/1.x) ---
-    # This embedder is standalone (so the offline fallback below works without
-    # chromadb installed), so it must declare the protocol members explicitly:
-    # chromadb >= 1.0 calls name()/get_config() when reconciling a persisted
-    # collection, and embed_query()/embed_documents() on every query and add.
-
     def embed_query(self, input: list[str]) -> list[list[float]]:
-        """Queries and documents share one symmetric hashing space."""
         return self.__call__(input)
 
     def embed_documents(self, input: list[str]) -> list[list[float]]:
@@ -83,20 +109,16 @@ class SprintsFastEmbeddingFunction:
 
     @staticmethod
     def name() -> str:
-        """Stable identifier persisted in the ChromaDB collection configuration."""
         return "sprints_fast_hashing"
 
     def get_config(self) -> dict[str, Any]:
-        """Serializable config used by ChromaDB to rebuild this embedder."""
         return {"dim": self.dim}
 
     @staticmethod
     def build_from_config(config: dict[str, Any]) -> "SprintsFastEmbeddingFunction":
-        """Rebuild the embedder from a persisted config."""
         return SprintsFastEmbeddingFunction(dim=int(config.get("dim", 384)))
 
     def default_space(self) -> str:
-        """Collections are created with cosine distance (see Sprint 1, Module 1)."""
         return "cosine"
 
     def supported_spaces(self) -> list[str]:
@@ -106,10 +128,252 @@ class SprintsFastEmbeddingFunction:
         return False
 
 
+class SentenceTransformerEmbeddingFunction:
+    """True multilingual neural semantic embedder powered by `sentence-transformers`."""
+
+    def __init__(
+        self,
+        model_name: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        *,
+        local_files_only: bool = False,
+    ) -> None:
+        from sentence_transformers import SentenceTransformer  # type: ignore[import-not-found]
+
+        self.model_id = model_name
+        self.backend_id = "semantic-sentence-transformers"
+        cache_key = f"{model_name}::local={local_files_only}"
+        if cache_key not in _ST_MODEL_CACHE:
+            _ST_MODEL_CACHE[cache_key] = SentenceTransformer(
+                model_name,
+                local_files_only=local_files_only,
+            )
+        self._model = _ST_MODEL_CACHE[cache_key]
+
+    def __call__(self, input: list[str]) -> list[list[float]]:
+        vectors = self._model.encode(input, normalize_embeddings=True, show_progress_bar=False)
+        return [v.tolist() for v in vectors]
+
+    def embed_query(self, input: list[str]) -> list[list[float]]:
+        return self.__call__(input)
+
+    def embed_documents(self, input: list[str]) -> list[list[float]]:
+        return self.__call__(input)
+
+    @staticmethod
+    def name() -> str:
+        return "sprints_sentence_transformers"
+
+    def get_config(self) -> dict[str, Any]:
+        return {"model_name": self.model_id}
+
+    @staticmethod
+    def build_from_config(config: dict[str, Any]) -> "SentenceTransformerEmbeddingFunction":
+        return SentenceTransformerEmbeddingFunction(
+            model_name=str(
+                config.get(
+                    "model_name",
+                    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+                )
+            )
+        )
+
+    def default_space(self) -> str:
+        return "cosine"
+
+    def supported_spaces(self) -> list[str]:
+        return ["cosine", "l2", "ip"]
+
+    def is_legacy(self) -> bool:
+        return False
+
+
+class OpenAICompatibleEmbeddingFunction:
+    """Remote neural semantic embedder calling any OpenAI-compatible `/embeddings` endpoint."""
+
+    def __init__(
+        self,
+        api_url: str,
+        api_key: str,
+        model_name: str = "text-embedding-3-small",
+        timeout: float = 12.0,
+    ) -> None:
+        self.api_url = api_url
+        self.api_key = api_key
+        self.model_id = model_name
+        self.timeout = timeout
+        self.backend_id = "semantic-openai-api"
+
+    def __call__(self, input: list[str]) -> list[list[float]]:
+        resp = httpx.post(
+            self.api_url,
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            },
+            json={"model": self.model_id, "input": input},
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+        data = resp.json().get("data") or []
+        return [item["embedding"] for item in sorted(data, key=lambda x: x.get("index", 0))]
+
+    def embed_query(self, input: list[str]) -> list[list[float]]:
+        return self.__call__(input)
+
+    def embed_documents(self, input: list[str]) -> list[list[float]]:
+        return self.__call__(input)
+
+    @staticmethod
+    def name() -> str:
+        return "sprints_openai_embeddings"
+
+    def get_config(self) -> dict[str, Any]:
+        return {"model_name": self.model_id}
+
+    @staticmethod
+    def build_from_config(config: dict[str, Any]) -> "OpenAICompatibleEmbeddingFunction":
+        return OpenAICompatibleEmbeddingFunction(
+            api_url=os.getenv("EMBEDDING_API_URL", "https://api.openai.com/v1/embeddings"),
+            api_key=os.getenv("EMBEDDING_API_KEY", ""),
+            model_name=str(config.get("model_name", "text-embedding-3-small")),
+        )
+
+    def default_space(self) -> str:
+        return "cosine"
+
+    def supported_spaces(self) -> list[str]:
+        return ["cosine", "l2", "ip"]
+
+    def is_legacy(self) -> bool:
+        return False
+
+
+class ChromaONNXEmbeddingFunction:
+    """Lightweight neural semantic embedder using ChromaDB's built-in ONNX all-MiniLM-L6-v2.
+
+    Provides genuine 384-dim transformer semantic embeddings on CPU (~15-30ms/query) using
+    the `onnxruntime` already bundled with ChromaDB — zero PyTorch bloat (~79MB vs ~2.5GB).
+    """
+
+    def __init__(self, *, local_files_only: bool = False) -> None:
+        from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2  # type: ignore[import-untyped]
+
+        self.model_id = "all-MiniLM-L6-v2 (ONNX)"
+        self.backend_id = "semantic-onnx-minilm"
+        cache_dir = Path.home() / ".cache" / "chroma" / "onnx_models" / "all-MiniLM-L6-v2"
+        if local_files_only and not (cache_dir / "onnx" / "model.onnx").exists():
+            raise FileNotFoundError("ONNX MiniLM model not cached locally yet.")
+        self._inner = ONNXMiniLM_L6_V2()
+
+    def __call__(self, input: list[str]) -> list[list[float]]:
+        vecs = self._inner(input)
+        return [list(map(float, v)) for v in vecs]
+
+    def embed_query(self, input: list[str]) -> list[list[float]]:
+        return self.__call__(input)
+
+    def embed_documents(self, input: list[str]) -> list[list[float]]:
+        return self.__call__(input)
+
+    @staticmethod
+    def name() -> str:
+        return "sprints_onnx_minilm"
+
+    def get_config(self) -> dict[str, Any]:
+        return {"model_name": self.model_id}
+
+    @staticmethod
+    def build_from_config(config: dict[str, Any]) -> "ChromaONNXEmbeddingFunction":
+        return ChromaONNXEmbeddingFunction(local_files_only=False)
+
+    def default_space(self) -> str:
+        return "cosine"
+
+    def supported_spaces(self) -> list[str]:
+        return ["cosine", "l2", "ip"]
+
+    def is_legacy(self) -> bool:
+        return False
+
+
+def resolve_embedding_function(config: OrchestratorConfig) -> tuple[Any, str]:
+    """Select the active embedding engine and return `(embedder, collection_suffix)`.
+
+    Priority order in `auto` mode:
+    1. Cached `SentenceTransformer` multilingual model (if installed & cached/enabled)
+    2. Built-in ChromaDB ONNX `all-MiniLM-L6-v2` (zero-PyTorch neural embeddings, if cached/enabled)
+    3. Upgraded Arabic + English `SprintsFastEmbeddingFunction` (<5ms offline fallback)
+    """
+    requested = (os.getenv("EMBEDDING_BACKEND") or config.embedding_backend or "auto").strip().lower()
+    model_name = (os.getenv("EMBEDDING_MODEL") or config.embedding_model).strip()
+    allow_download = os.getenv("TALENTFLOW_DOWNLOAD_EMBEDDINGS", "false").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
+    if requested == "openai" and os.getenv("EMBEDDING_API_KEY", "").strip():
+        api_url = os.getenv("EMBEDDING_API_URL", "https://api.openai.com/v1/embeddings").strip()
+        return (
+            OpenAICompatibleEmbeddingFunction(
+                api_url=api_url,
+                api_key=os.getenv("EMBEDDING_API_KEY", "").strip(),
+                model_name=os.getenv("EMBEDDING_MODEL", "text-embedding-3-small").strip(),
+            ),
+            "openai",
+        )
+
+    if requested in ("onnx", "minilm"):
+        try:
+            return ChromaONNXEmbeddingFunction(local_files_only=False), "onnx"
+        except Exception as exc:
+            print(
+                f"[rag] ONNX MiniLM unavailable ({type(exc).__name__}); falling back to fast multilingual embedder.",
+                flush=True,
+            )
+
+    if requested in ("semantic", "sentence-transformers", "neural"):
+        try:
+            return (
+                SentenceTransformerEmbeddingFunction(
+                    model_name=model_name,
+                    local_files_only=False,
+                ),
+                "semantic",
+            )
+        except Exception:
+            try:
+                return ChromaONNXEmbeddingFunction(local_files_only=False), "onnx"
+            except Exception as exc:
+                print(
+                    f"[rag] Semantic embedders unavailable ({type(exc).__name__}); "
+                    "falling back to fast multilingual embedder.",
+                    flush=True,
+                )
+
+    if requested == "auto":
+        try:
+            return (
+                SentenceTransformerEmbeddingFunction(
+                    model_name=model_name,
+                    local_files_only=not allow_download,
+                ),
+                "semantic",
+            )
+        except Exception:
+            pass
+        try:
+            return ChromaONNXEmbeddingFunction(local_files_only=not allow_download), "onnx"
+        except Exception:
+            pass
+
+    return SprintsFastEmbeddingFunction(dim=384), "fast"
+
+
 class _LocalChromaCollection:
     """Persistent cosine-similarity collection mirroring ChromaDB's exact API."""
 
-    def __init__(self, persist_file: Path, embedder: SprintsFastEmbeddingFunction) -> None:
+    def __init__(self, persist_file: Path, embedder: Any) -> None:
         self._file = persist_file
         self._embedder = embedder
         self._records: dict[str, dict[str, Any]] = {}
@@ -167,7 +431,7 @@ class _LocalChromaClient:
     def get_or_create_collection(
         self,
         name: str,
-        embedding_function: SprintsFastEmbeddingFunction,
+        embedding_function: Any,
         metadata: dict[str, Any] | None = None,
     ) -> _LocalChromaCollection:
         return _LocalChromaCollection(self._dir / f"{name}.json", embedding_function)
@@ -192,10 +456,22 @@ class RetrievedChunk:
 class SprintsCurriculumVectorStore:
     """ChromaDB-backed vector store for Sprints bootcamp curriculum ingestion and RAG."""
 
-    def __init__(self, config: OrchestratorConfig = DEFAULT_CONFIG) -> None:
+    def __init__(self, config: OrchestratorConfig = DEFAULT_CONFIG, embedder: Any | None = None) -> None:
         self.config = config
         self.config.chroma_persist_dir.mkdir(parents=True, exist_ok=True)
-        self._embedder = SprintsFastEmbeddingFunction(dim=384)
+        if embedder is not None:
+            self._embedder = embedder
+            suffix = getattr(embedder, "backend_id", "custom").split("-")[0]
+        else:
+            self._embedder, suffix = resolve_embedding_function(config)
+
+        self.embedding_backend: str = getattr(self._embedder, "backend_id", "custom")
+        self.embedding_model: str = getattr(self._embedder, "model_id", type(self._embedder).__name__)
+        self.collection_name = (
+            config.chroma_collection_name
+            if suffix == "fast"
+            else f"{config.chroma_collection_name}_{suffix}"
+        )
         self.backend_name = "chromadb" if _CHROMADB_AVAILABLE else "chromadb-local-fallback"
 
         if _CHROMADB_AVAILABLE and chromadb is not None:
@@ -208,8 +484,12 @@ class SprintsCurriculumVectorStore:
         else:
             self._client = _LocalChromaClient(path=str(self.config.chroma_persist_dir))
 
-        self._collection = self._client.get_or_create_collection(
-            name=self.config.chroma_collection_name,
+        self._collection = self._get_or_create_collection()
+
+    def _get_or_create_collection(self) -> Any:
+        """Fetch or recreate the active ChromaDB collection (self-heals after external reset)."""
+        return self._client.get_or_create_collection(
+            name=self.collection_name,
             embedding_function=self._embedder,
             metadata={"hnsw:space": "cosine"},
         )
@@ -225,6 +505,8 @@ class SprintsCurriculumVectorStore:
             else "Sprint 2"
             if "sprint2" in source_name.lower()
             else "Career Placement"
+            if "career" in source_name.lower()
+            else "Uploaded Curriculum"
         )
         sections = re.split(r"(?m)^(?=## )", text.strip())
         chunks: list[dict[str, Any]] = []
@@ -271,29 +553,32 @@ class SprintsCurriculumVectorStore:
                     if end == len(section):
                         break
                     next_start = max(0, end - chunk_overlap)
-                    # Snap to next whitespace boundary to avoid mid-word splits
                     ws = section.find(" ", next_start)
                     start = ws + 1 if ws != -1 and ws < end else next_start
         return chunks
 
     def ingest_curriculum(self, curriculum_dir: Path | None = None, reset: bool = False) -> int:
-        """Load, chunk, embed, and persist all Sprints curriculum markdown files."""
+        """Load, chunk, embed, and persist all curriculum markdown/text files."""
         target_dir = curriculum_dir or self.config.curriculum_dir
         if reset:
-            self._client.delete_collection(self.config.chroma_collection_name)
+            try:
+                self._client.delete_collection(self.collection_name)
+            except Exception:
+                pass
             self._collection = self._client.get_or_create_collection(
-                name=self.config.chroma_collection_name,
+                name=self.collection_name,
                 embedding_function=self._embedder,
                 metadata={"hnsw:space": "cosine"},
             )
 
         all_chunks: list[dict[str, Any]] = []
-        for md_file in sorted(target_dir.glob("*.md")):
-            content = md_file.read_text(encoding="utf-8")
+        files = sorted(list(target_dir.glob("*.md")) + list(target_dir.glob("*.txt")))
+        for doc_file in files:
+            content = doc_file.read_text(encoding="utf-8")
             all_chunks.extend(
                 self._chunk_markdown(
                     content,
-                    source_name=md_file.name,
+                    source_name=doc_file.name,
                     chunk_size=self.config.chunk_size,
                     chunk_overlap=self.config.chunk_overlap,
                 )
@@ -307,9 +592,37 @@ class SprintsCurriculumVectorStore:
             )
         return len(all_chunks)
 
+    def ingest_document_text(self, filename: str, content: str) -> int:
+        """Save a new curriculum document to disk and immediately upsert its chunks."""
+        safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(filename).name)
+        if not safe_name.endswith((".md", ".txt")):
+            safe_name = f"{safe_name}.md"
+        self.config.curriculum_dir.mkdir(parents=True, exist_ok=True)
+        target_file = self.config.curriculum_dir / safe_name
+        target_file.write_text(content, encoding="utf-8")
+
+        chunks = self._chunk_markdown(
+            content,
+            source_name=safe_name,
+            chunk_size=self.config.chunk_size,
+            chunk_overlap=self.config.chunk_overlap,
+        )
+        if chunks:
+            self._collection = self._get_or_create_collection()
+            self._collection.upsert(
+                ids=[c["id"] for c in chunks],
+                documents=[c["text"] for c in chunks],
+                metadatas=[c["metadata"] for c in chunks],
+            )
+        return len(chunks)
+
     def ensure_indexed(self) -> int:
         """Ensure the vector collection is populated before retrieval."""
-        count = self._collection.count()
+        try:
+            count = self._collection.count()
+        except Exception:
+            self._collection = self._get_or_create_collection()
+            count = self._collection.count()
         if count == 0:
             return self.ingest_curriculum()
         return count
@@ -320,7 +633,11 @@ class SprintsCurriculumVectorStore:
         k = top_k or self.config.rag_top_k
 
         t0 = time.perf_counter()
-        res = self._collection.query(query_texts=[query], n_results=k)
+        try:
+            res = self._collection.query(query_texts=[query], n_results=k)
+        except Exception:
+            self._collection = self._get_or_create_collection()
+            res = self._collection.query(query_texts=[query], n_results=k)
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
         docs = res.get("documents", [[]])[0]
