@@ -9,6 +9,10 @@
 ![Docker](https://img.shields.io/badge/Container-Docker-2496ED?logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-2563EB)
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Hugging_Face_Spaces-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co/spaces/mohamet-atef/talentflow-agentic-platform)
+
+**Live Demo:** https://huggingface.co/spaces/mohamet-atef/talentflow-agentic-platform  
+
 **Author:** Mohamed Atef El-Sayed — AI Systems Engineer  
 
 A production-ready **Multi-Agent AI Microservice** built with **LangGraph**, **ChromaDB Agentic RAG**, **FastAPI**, and **Docker**. It exposes a stateful Orchestrator-Worker graph over typed REST endpoints (plus a built-in interactive Web UI and OpenAPI Swagger docs at `/docs`) for curriculum advising, sandboxed Python grading, database-grounded career matching, and live Human-in-the-Loop (HITL) governance.
