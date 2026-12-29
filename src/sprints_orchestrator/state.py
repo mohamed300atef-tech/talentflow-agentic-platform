@@ -4,8 +4,9 @@ Maps to Sprints Curriculum:
 - Sprint 2, Module 5: Defines the unified `OrchestratorState` TypedDict shared across
   all LangGraph nodes (Orchestrator Supervisor, Advisor, Assessor Worker/Judge,
   Career Matcher, and HITL Review).
-- Sprint 2, Module 6: Compatible with LangGraph `MemorySaver` checkpointing so every
-  learner's conversation and escalation state is isolated per `thread_id`.
+- Sprint 2, Module 6: Compatible with LangGraph `SqliteSaver`, `PostgresSaver`, and
+  `MemorySaver` checkpointing so every learner's conversation and escalation state is
+  isolated per `thread_id`.
 """
 
 from __future__ import annotations
@@ -56,6 +57,9 @@ class OrchestratorState(TypedDict, total=False):
     hitl_required: bool
     hitl_reason: str
     hitl_decision: dict[str, Any]
+
+    # Token & Cost Observability Telemetry
+    token_usage: dict[str, Any]
 
     # Graceful fallback & final user-facing output
     unable_to_verify: dict[str, Any] | None
