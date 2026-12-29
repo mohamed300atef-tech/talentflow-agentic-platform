@@ -48,7 +48,7 @@ class OrchestratorConfig:
 
     # Live Groq LLM configuration (loaded from .env; falls back cleanly when offline)
     groq_api_key: str | None = os.getenv("GROQ_API_KEY")
-    groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    groq_model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
 
 DEFAULT_CONFIG = OrchestratorConfig()
