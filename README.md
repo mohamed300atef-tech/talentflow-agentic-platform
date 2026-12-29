@@ -12,7 +12,6 @@
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Hugging_Face_Spaces-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co/spaces/mohamet-atef/talentflow-agentic-platform)
 
 **Live Demo:** https://huggingface.co/spaces/mohamet-atef/talentflow-agentic-platform  
-
 **Author:** Mohamed Atef El-Sayed — AI Systems Engineer  
 
 A production-ready **Multi-Agent AI Microservice** built with **LangGraph**, **ChromaDB Agentic RAG**, **FastAPI**, and **Docker**. It exposes a stateful Orchestrator-Worker graph over typed REST endpoints (plus a built-in interactive Web UI and OpenAPI Swagger docs at `/docs`) for curriculum advising, sandboxed Python grading, database-grounded career matching, and live Human-in-the-Loop (HITL) governance.
@@ -156,7 +155,7 @@ docker run --rm -p 8000:8000 -e PORT=8000 talentflow-agentic-platform
 
 ## Automated Verification Suite
 
-All claims are verified by `pytest` across **17 automated tests** (`tests/test_orchestrator.py` + `tests/test_api.py`):
+All claims are verified by `pytest` across **21 automated tests** (`tests/test_orchestrator.py` + `tests/test_api.py`):
 
 | Category | Verified Behavior | Test Module |
 |---|---|---|
@@ -186,8 +185,8 @@ talentflow-agentic-platform/
 │   ├── tools/sql_tool.py        # Read-only SQLite tool + 'Unable to verify' guard
 │   └── agents/                  # Advisor (Agentic RAG), Assessor + Judge, Career SQL, HITL
 ├── tests/
-│   ├── test_orchestrator.py     # 9 core LangGraph, RAG, sandbox & HITL tests
-│   └── test_api.py              # 8 FastAPI REST & live interrupt/resume integration tests
+│   ├── test_orchestrator.py     # 12 core LangGraph, RAG, OOD, sandbox & HITL tests
+│   └── test_api.py              # 9 FastAPI REST & live interrupt/resume integration tests
 ├── Dockerfile                   # Non-root production image (Hugging Face Spaces & Docker ready)
 ├── .github/workflows/tests.yml  # CI: pytest on Python 3.11, 3.12 and 3.13
 └── data/                        # Curriculum markdown docs & SQLite learner/partner database
