@@ -33,8 +33,8 @@ class OrchestratorConfig:
     chroma_collection_name: str = "sprints_curriculum_v1"
 
     # Sprint 1 Module 1: RAG chunking & SLA
-    chunk_size: int = 500
-    chunk_overlap: int = 90
+    chunk_size: int = 850
+    chunk_overlap: int = 120
     rag_top_k: int = 4
     rag_latency_sla_ms: float = 1000.0
     rag_max_rewrites: int = 2
@@ -48,7 +48,7 @@ class OrchestratorConfig:
 
     # Live Groq LLM configuration (loaded from .env; falls back cleanly when offline)
     groq_api_key: str | None = os.getenv("GROQ_API_KEY")
-    groq_model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 
 
 DEFAULT_CONFIG = OrchestratorConfig()
