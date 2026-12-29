@@ -155,3 +155,24 @@ def test_hitl_resume_without_interrupt_returns_409(client: TestClient) -> None:
         },
     )
     assert resp.status_code == 409
+
+
+def test_chat_rejects_empty_and_out_of_domain_queries(client: TestClient) -> None:
+    empty = client.post(
+        "/chat",
+        json={"learner_id": "SPR-1001", "session_id": "api_empty", "message": ""},
+    )
+    assert empty.status_code == 422
+
+    ood = client.post(
+        "/chat",
+        json={
+            "learner_id": "SPR-1001",
+            "session_id": "api_ood",
+            "message": "Give me a recipe for Egyptian koshary and today's Bitcoin price.",
+        },
+    )
+    assert ood.status_code == 200
+    body = ood.json()
+    assert body["unable_to_verify"]["status"] == "Unable to verify"
+    assert "Unable to verify" in body["final_response"]
