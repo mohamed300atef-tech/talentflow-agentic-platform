@@ -269,3 +269,25 @@ def test_assessor_syntax_error_does_not_claim_clean_function(app: SprintsOrchest
     assert fb["score"] == 0
     assert fb["verdict"] == "Fail"
     assert not any("Clean modular function" in s for s in fb["strengths"])
+
+
+def test_advisor_arabic_cross_lingual_retrieval_and_ood_refusal(app: SprintsOrchestratorApp) -> None:
+    """Cross-lingual RAG: Arabic sandbox query retrieves Module 4 while off-topic Arabic is refused."""
+    ar_in = app.run_turn(
+        learner_id="SPR-1005",
+        user_query="إزاي النظام بيحمي السيرفر لما طالب يرفع كود بايثون خبيث في Sprint 1؟",
+        session_suffix="test_ar_sandbox",
+        use_llm=False,
+    )
+    assert ar_in["state"]["curriculum_answer"]["grounded"] is True
+    assert "Module 4" in ar_in["state"]["final_response"]
+    assert "Deterministic Local Mode" in ar_in["state"]["final_response"]
+
+    ar_ood = app.run_turn(
+        learner_id="SPR-1005",
+        user_query="عايز وصفة كشري مصري وسعر البيتكوين النهاردة",
+        session_suffix="test_ar_ood",
+        use_llm=False,
+    )
+    assert ar_ood["state"]["unable_to_verify"]["status"] == "Unable to verify"
+    assert ar_ood["state"]["curriculum_answer"]["grounded"] is False
