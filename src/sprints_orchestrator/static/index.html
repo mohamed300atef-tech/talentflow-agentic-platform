@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TalentFlow AI — Live Multi-Agent FastAPI Platform</title>
+  <title>TalentFlow AI — Production Multi-Agent Platform</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -25,11 +25,12 @@
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
+      overflow-x: hidden;
     }
     .wrap {
-      max-width: 1120px;
+      max-width: 1360px;
       margin: 0 auto;
-      padding: 24px 18px 48px;
+      padding: 20px 18px 48px;
     }
     header {
       display: flex;
@@ -37,68 +38,129 @@
       justify-content: space-between;
       align-items: center;
       gap: 14px;
-      padding-bottom: 18px;
+      padding-bottom: 16px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 22px;
+      margin-bottom: 16px;
     }
-    h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.02em; }
-    .sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    h1 { margin: 0; font-size: 1.4rem; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 0.86rem; margin-top: 3px; }
     .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .badge {
       background: var(--panel-2);
       border: 1px solid var(--border);
       color: var(--text);
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       padding: 5px 10px;
       border-radius: 999px;
       text-decoration: none;
     }
     .badge.ok { border-color: var(--green); color: #86efac; }
+    .badge.warn { border-color: var(--amber); color: #fde68a; }
     .badge.link { border-color: var(--accent); color: var(--accent); }
     .badge.link:hover { background: rgba(56,189,248,0.12); }
+
+    /* Auth & Tabs bar */
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tab-btn {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 8px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+    .tab-btn.active {
+      background: rgba(56,189,248,0.14);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .auth-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-size: 0.78rem;
+    }
+    .mini-btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.74rem;
+      font-weight: 600;
+    }
+    .mini-btn:hover { border-color: var(--accent); }
+    .mini-btn.active-role { border-color: var(--green); color: #86efac; }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
     .grid {
       display: grid;
-      grid-template-columns: 1fr 1.15fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
       gap: 18px;
     }
-    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+      .row { grid-template-columns: 1fr !important; }
+      .presets { grid-template-columns: 1fr !important; }
+      .kpi-grid { grid-template-columns: 1fr 1fr !important; }
+    }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 18px;
+      min-width: 0;
     }
     .card h2 {
       margin: 0 0 12px;
       font-size: 1rem;
       color: var(--accent);
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
     }
     .presets {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .preset-btn {
       background: var(--panel-2);
       border: 1px solid var(--border);
       color: var(--text);
-      padding: 9px 10px;
+      padding: 8px 10px;
       border-radius: 8px;
       cursor: pointer;
       text-align: left;
-      font-size: 0.82rem;
-      transition: border-color .15s, background .15s;
+      font-size: 0.8rem;
     }
     .preset-btn:hover { border-color: var(--accent); background: #263449; }
     .preset-btn strong { display: block; color: var(--text); margin-bottom: 2px; }
-    .preset-btn span { color: var(--muted); font-size: 0.74rem; }
+    .preset-btn span { color: var(--muted); font-size: 0.72rem; }
     label {
       display: block;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       color: var(--muted);
       margin: 10px 0 4px;
     }
@@ -108,17 +170,18 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       color: var(--text);
-      padding: 9px 11px;
-      font-size: 0.88rem;
+      padding: 8px 10px;
+      font-size: 0.86rem;
       font-family: inherit;
     }
     textarea.code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
     }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 10px;
       margin-top: 14px;
       align-items: center;
@@ -128,44 +191,61 @@
       color: #082f49;
       border: none;
       font-weight: 700;
-      padding: 10px 16px;
+      padding: 9px 15px;
       border-radius: 8px;
       cursor: pointer;
-      font-size: 0.88rem;
+      font-size: 0.85rem;
     }
-    .btn:disabled { opacity: 0.55; cursor: wait; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn.green { background: var(--green); color: #052e16; }
     .btn.amber { background: var(--amber); color: #451a03; }
-    .btn.red { background: var(--red); color: #450a0a; }
-    .meta-pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
+    .btn.red { background: var(--red); color: #fff; }
+    .btn.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
       margin-bottom: 12px;
     }
-    .pill {
-      font-size: 0.75rem;
-      padding: 3px 9px;
-      border-radius: 6px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: #cbd5e1;
-    }
-    .pill.route { border-color: var(--purple); color: #ddd6fe; }
-    .pill.fast { border-color: var(--green); color: #86efac; }
-    .pill.warn { border-color: var(--amber); color: #fde68a; }
-    .pill.danger { border-color: var(--red); color: #fecaca; }
-    .response-box {
+    .kpi {
       background: #0f172a;
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px;
-      white-space: pre-wrap;
-      font-size: 0.88rem;
-      min-height: 120px;
-      max-height: 360px;
-      overflow-y: auto;
+      border-radius: 10px;
+      padding: 9px 11px;
     }
+    .kpi .k-label { font-size: 0.66rem; color: var(--muted); font-weight: 700; letter-spacing: 0.05em; }
+    .kpi .k-val { font-size: 0.86rem; font-weight: 700; margin-top: 3px; word-break: break-word; }
+    .kpi.ok { border-color: rgba(34,197,94,0.5); }
+    .kpi.ok .k-val { color: #86efac; }
+    .kpi.warn { border-color: rgba(245,158,11,0.55); }
+    .kpi.warn .k-val { color: #fde68a; }
+    .kpi.danger { border-color: rgba(239,68,68,0.6); }
+    .kpi.danger .k-val { color: #fecaca; }
+
+    .thread-box {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      min-height: 180px;
+      max-height: 410px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.86rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user { background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.3); align-self: flex-end; max-width: 92%; }
+    .msg.assistant { background: #162033; border: 1px solid var(--border); align-self: stretch; }
+    .msg .msg-meta { font-size: 0.72rem; color: var(--muted); margin-bottom: 4px; }
+
     .hitl-box {
       margin-top: 14px;
       padding: 14px;
@@ -175,6 +255,12 @@
       display: none;
     }
     .hitl-box h3 { margin: 0 0 8px; font-size: 0.92rem; color: #fde68a; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .table-wrap { overflow-x: auto; }
+
     details {
       margin-top: 12px;
       background: #0f172a;
@@ -182,120 +268,328 @@
       border-radius: 8px;
       padding: 8px 12px;
     }
-    summary { cursor: pointer; font-size: 0.82rem; color: var(--muted); }
-    pre {
-      margin: 8px 0 0;
-      font-size: 0.75rem;
-      overflow-x: auto;
-      color: #cbd5e1;
-    }
+    summary { cursor: pointer; font-size: 0.8rem; color: var(--muted); }
+    pre { margin: 8px 0 0; font-size: 0.74rem; overflow-x: auto; color: #cbd5e1; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
       <div>
-        <h1>TalentFlow AI — Multi-Agent FastAPI Platform</h1>
-        <div class="sub">LangGraph StateGraph · ChromaDB Agentic RAG · 3-Layer Python Sandbox · ReAct SQL · Live HITL Interrupt/Resume</div>
+        <h1>TalentFlow AI — Production Multi-Agent Platform v3</h1>
+        <div class="sub">LangGraph Persistent Checkpointer · Semantic RAG · Hardened 4-Layer Sandbox · JWT RBAC · HITL Queue · Telemetry</div>
       </div>
       <div class="badges">
         <span id="healthBadge" class="badge">Checking backend...</span>
         <a class="badge link" href="/docs" target="_blank" rel="noopener">Swagger /docs</a>
-        <a class="badge link" href="/health" target="_blank" rel="noopener">/health JSON</a>
+        <a class="badge link" href="/metrics" target="_blank" rel="noopener">/metrics JSON</a>
       </div>
     </header>
 
-    <div class="grid">
-      <section class="card">
-        <h2>1. Run a Live Multi-Agent Request</h2>
-        <div class="presets">
-          <button class="preset-btn" type="button" onclick="loadPreset('rag')">
-            <strong>Agentic RAG (ChromaDB)</strong>
-            <span>Curriculum Q&amp;A + citations + reflection</span>
-          </button>
-          <button class="preset-btn" type="button" onclick="loadPreset('grade')">
-            <strong>Python Grading (Judge Loop)</strong>
-            <span>Sandboxed REPL + Evaluator-Optimizer</span>
-          </button>
-          <button class="preset-btn" type="button" onclick="loadPreset('exploit')">
-            <strong>Sandbox Security Defense</strong>
-            <span>Blocks os.system exploit via AST</span>
-          </button>
-          <button class="preset-btn" type="button" onclick="loadPreset('hitl')">
-            <strong>ReAct SQL + HITL Pause</strong>
-            <span>Career match -> LangGraph interrupt()</span>
-          </button>
-        </div>
+    <div class="top-bar">
+      <nav class="tabs">
+        <button class="tab-btn active" onclick="switchTab('console', this)">Orchestrator Console</button>
+        <button class="tab-btn" onclick="switchTab('hitl', this)">HITL Queue <span id="queueCountBadge" class="badge warn" style="margin-left:4px;padding:1px 7px;">0</span></button>
+        <button class="tab-btn" onclick="switchTab('data', this)">Learners, Partners &amp; Curriculum</button>
+        <button class="tab-btn" onclick="switchTab('telemetry', this)">Sessions &amp; Telemetry</button>
+      </nav>
 
-        <div class="row">
-          <div>
-            <label for="learnerId">Learner ID (SQLite)</label>
-            <input id="learnerId" value="SPR-1001" />
+      <div class="auth-bar">
+        <span id="authStatus">Role: <strong>Dev (No Token)</strong></span>
+        <button class="mini-btn" onclick="quickLogin('learner','learner123')">Learner JWT</button>
+        <button class="mini-btn" onclick="quickLogin('advisor','advisor123')">Advisor JWT</button>
+        <button class="mini-btn" onclick="quickLogin('admin','admin123')">Admin JWT</button>
+        <button class="mini-btn" onclick="logout()">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: ORCHESTRATOR CONSOLE -->
+    <div id="tab-console" class="tab-panel active">
+      <div class="grid">
+        <section class="card">
+          <h2>1. Run Multi-Agent Request</h2>
+          <div class="presets">
+            <button class="preset-btn" type="button" onclick="loadPreset('rag')">
+              <strong>Agentic RAG (Semantic/ChromaDB)</strong>
+              <span>Curriculum Q&amp;A + citations + reflection</span>
+            </button>
+            <button class="preset-btn" type="button" onclick="loadPreset('grade')">
+              <strong>Python Grading (Judge Loop)</strong>
+              <span>4-Layer Sandbox + LLM-as-a-Judge</span>
+            </button>
+            <button class="preset-btn" type="button" onclick="loadPreset('exploit')">
+              <strong>Sandbox Exploit Block (Code + Tests)</strong>
+              <span>Blocks AST escapes in code &amp; test_code</span>
+            </button>
+            <button class="preset-btn" type="button" onclick="loadPreset('hitl')">
+              <strong>Career SQL + HITL Pause</strong>
+              <span>Read-only SQLite -> interrupt() queue</span>
+            </button>
           </div>
-          <div>
-            <label for="sessionId">Session / Thread Suffix</label>
-            <input id="sessionId" value="web_demo_1" />
+
+          <div class="row">
+            <div>
+              <label for="learnerId">Learner ID (SQLite)</label>
+              <input id="learnerId" value="SPR-1001" />
+            </div>
+            <div>
+              <label for="sessionId">Session / Thread Suffix</label>
+              <input id="sessionId" value="web_demo_1" />
+            </div>
           </div>
-        </div>
 
-        <label for="message">User Message</label>
-        <textarea id="message" rows="3">How does Sprint 2 isolate learner memory and enforce the Evaluator-Optimizer cap?</textarea>
+          <div class="row">
+            <div>
+              <label for="engineMode">Inference Engine</label>
+              <select id="engineMode">
+                <option value="true">Groq Live LLM (Auto Fallback)</option>
+                <option value="false">Deterministic Local (Zero-Cost)</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;padding-bottom:6px;">
+              <label style="margin:0;display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input id="strictJudge" type="checkbox" style="width:auto;" />
+                <span>Strict Judge Loop (&lt;=3 passes)</span>
+              </label>
+            </div>
+          </div>
 
-        <label for="submittedCode">Submitted Python Code (optional — routes to Assessor)</label>
-        <textarea id="submittedCode" class="code" rows="4" placeholder="Paste Python code here or pick a preset..."></textarea>
+          <label for="message">User Message (Arabic or English)</label>
+          <textarea id="message" rows="3">How does Sprint 2 isolate learner memory and enforce the Evaluator-Optimizer cap?</textarea>
 
-        <label for="testCode">Assert Tests (optional)</label>
-        <textarea id="testCode" class="code" rows="2" placeholder="assert fn(2) == 4"></textarea>
+          <label for="submittedCode">Submitted Python Code (optional — routes to Assessor)</label>
+          <textarea id="submittedCode" class="code" rows="4" placeholder="Paste Python code here or pick a preset..."></textarea>
 
-        <div class="actions">
-          <button id="runBtn" class="btn" type="button" onclick="runChat()">Send to POST /chat</button>
-          <label style="margin:0; display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input id="strictJudge" type="checkbox" style="width:auto;" />
-            <span>Strict Judge Loop (<=3 passes)</span>
-          </label>
-        </div>
-      </section>
+          <label for="testCode">Unit Asserts (optional — AST-audited)</label>
+          <textarea id="testCode" class="code" rows="2" placeholder="assert fn(2) == 4"></textarea>
 
+          <div class="actions">
+            <button id="runBtn" class="btn" type="button" onclick="runChat()">Send to POST /chat</button>
+            <button class="btn ghost" type="button" onclick="clearThreadView()">Clear Thread View</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>
+            <span>2. Multi-Turn Thread &amp; Observability</span>
+            <span style="display:flex;gap:8px;align-items:center;">
+              <span id="latencyBadge" style="font-size:0.76rem;color:var(--muted);">Ready</span>
+              <button class="mini-btn" type="button" onclick="exportReport('markdown')">Export .MD</button>
+              <button class="mini-btn" type="button" onclick="exportReport('html')">Print / PDF</button>
+            </span>
+          </h2>
+
+          <div class="kpi-grid" id="kpiGrid">
+            <div class="kpi"><div class="k-label">ACTIVE WORKER</div><div class="k-val" id="kpiWorker">Standby</div></div>
+            <div class="kpi"><div class="k-label">SCORE / PASSES</div><div class="k-val" id="kpiMetric">—</div></div>
+            <div class="kpi" id="kpiGuardCard"><div class="k-label">GUARDRAIL</div><div class="k-val" id="kpiGuard">STANDBY</div></div>
+            <div class="kpi"><div class="k-label">TOKENS / COST</div><div class="k-val" id="kpiTokens">0 · $0.0000</div></div>
+          </div>
+
+          <div id="threadBox" class="thread-box">
+            <div class="msg assistant">Pick a preset or send a message (English or Arabic) to run the live LangGraph pipeline.</div>
+          </div>
+
+          <div id="hitlBox" class="hitl-box">
+            <h3>Human-in-the-Loop (HITL) Interrupt Active</h3>
+            <div id="hitlReason" style="font-size:0.83rem;margin-bottom:8px;color:#fef3c7;"></div>
+            <div class="row">
+              <div>
+                <label for="advisorNotes" style="margin-top:0;">Advisor Notes</label>
+                <input id="advisorNotes" value="Verified portfolio and Python score. Approved for employer referral." />
+              </div>
+              <div>
+                <label for="overrideEmployer" style="margin-top:0;">Override Employer (Modify)</label>
+                <select id="overrideEmployer">
+                  <option value="">None (Keep Matched)</option>
+                  <option value="Fawry">Fawry</option>
+                  <option value="e& Egypt">e&amp; Egypt</option>
+                  <option value="Swvl">Swvl</option>
+                  <option value="Vodafone Egypt">Vodafone Egypt</option>
+                  <option value="Paymob">Paymob</option>
+                </select>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn green" type="button" onclick="resumeHitl('approved')">Approve</button>
+              <button class="btn amber" type="button" onclick="resumeHitl('modified')">Modify</button>
+              <button class="btn red" type="button" onclick="resumeHitl('rejected')">Reject</button>
+            </div>
+          </div>
+
+          <details>
+            <summary>Inspect Raw FastAPI JSON &amp; Pydantic Handoff Trace</summary>
+            <pre id="rawJson">{}</pre>
+          </details>
+        </section>
+      </div>
+    </div>
+
+    <!-- TAB 2: HITL QUEUE -->
+    <div id="tab-hitl" class="tab-panel">
       <section class="card">
         <h2>
-          <span>2. Orchestrator Output &amp; Trace</span>
-          <span id="latencyBadge" style="font-size:0.78rem; color:var(--muted);">Ready</span>
+          <span>Pending &amp; Resolved HITL Referrals (Advisor / Admin)</span>
+          <button class="mini-btn" onclick="loadHitlQueue()">Refresh Queue</button>
         </h2>
-
-        <div id="metaPills" class="meta-pills">
-          <span class="pill">Pick a preset or send a query to execute the live FastAPI + LangGraph pipeline.</span>
+        <div id="hitlQueueMsg" style="font-size:0.82rem;color:var(--muted);margin-bottom:10px;"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Thread</th><th>Learner</th><th>Python</th><th>Target EGP</th><th>Partners</th><th>Status</th><th>Quick Action</th>
+              </tr>
+            </thead>
+            <tbody id="hitlQueueBody"><tr><td colspan="7">Loading...</td></tr></tbody>
+          </table>
         </div>
+      </section>
+    </div>
 
-        <div id="responseBox" class="response-box">Waiting for request...</div>
-
-        <div id="hitlBox" class="hitl-box">
-          <h3>Human-in-the-Loop (HITL) Interrupt Active</h3>
-          <div id="hitlReason" style="font-size:0.84rem; margin-bottom:10px; color:#fef3c7;"></div>
-          <label for="advisorNotes" style="margin-top:0;">Advisor Notes</label>
-          <input id="advisorNotes" value="Verified portfolio and Python score. Approved for employer referral." />
-          <div class="actions">
-            <button class="btn green" type="button" onclick="resumeHitl('approved')">Approve</button>
-            <button class="btn amber" type="button" onclick="resumeHitl('modified')">Modify</button>
-            <button class="btn red" type="button" onclick="resumeHitl('rejected')">Reject</button>
+    <!-- TAB 3: LEARNERS, PARTNERS & CURRICULUM -->
+    <div id="tab-data" class="tab-panel">
+      <div class="grid">
+        <section class="card">
+          <h2>Learners (Read-Only SQLite) <button class="mini-btn" onclick="loadDataExplorer()">Refresh</button></h2>
+          <div class="table-wrap" style="max-height:320px;overflow-y:auto;">
+            <table>
+              <thead><tr><th>ID</th><th>Name</th><th>Track</th><th>Python</th><th>Salary EGP</th><th>Status</th></tr></thead>
+              <tbody id="learnersBody"><tr><td colspan="6">Loading...</td></tr></tbody>
+            </table>
           </div>
-        </div>
+          <h2 style="margin-top:18px;">Egyptian Hiring Partners</h2>
+          <div class="table-wrap" style="max-height:240px;overflow-y:auto;">
+            <table>
+              <thead><tr><th>Partner</th><th>Role</th><th>Track</th><th>Min Score</th><th>Band (EGP)</th></tr></thead>
+              <tbody id="partnersBody"><tr><td colspan="5">Loading...</td></tr></tbody>
+            </table>
+          </div>
+        </section>
 
-        <details>
-          <summary>Inspect Raw FastAPI JSON &amp; Pydantic Handoff Trace</summary>
-          <pre id="rawJson">{}</pre>
-        </details>
+        <section class="card">
+          <h2>Admin: Add / Update Learner</h2>
+          <div class="row">
+            <div><label>Learner ID</label><input id="admLid" placeholder="SPR-1099" /></div>
+            <div><label>Full Name</label><input id="admName" placeholder="Youssef Nabil" /></div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Track</label>
+              <select id="admTrack">
+                <option>Advanced Agentic AI</option><option>Backend</option><option>Data Science</option><option>Frontend</option>
+              </select>
+            </div>
+            <div>
+              <label>Readiness Status</label>
+              <select id="admStatus">
+                <option>Ready for Placement</option><option>In Progress</option><option>Needs Review</option><option>Dropped</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div><label>Python Score (0-100)</label><input id="admScore" type="number" value="92" /></div>
+            <div><label>Target Salary (EGP)</label><input id="admSalary" type="number" value="32000" /></div>
+          </div>
+          <div class="row">
+            <div><label>Completed Modules</label><input id="admMods" type="number" value="12" /></div>
+            <div><label>Preferred Employers</label><input id="admEmp" value="Fawry, e& Egypt" /></div>
+          </div>
+          <div class="actions">
+            <button class="btn green" type="button" onclick="adminSaveLearner()">Save Learner (Admin)</button>
+            <span id="admLearnerStatus" style="font-size:0.8rem;color:var(--muted);"></span>
+          </div>
+
+          <h2 style="margin-top:22px;">Admin: Upload &amp; Index Curriculum Document</h2>
+          <label>Filename (.md)</label>
+          <input id="admDocName" placeholder="sprint3_production_ops.md" />
+          <label>Markdown Content</label>
+          <textarea id="admDocContent" rows="4" placeholder="## Module 10: Production AI Governance&#10;Details about RBAC, JWT, and Postgres checkpointing..."></textarea>
+          <div class="actions">
+            <button class="btn" type="button" onclick="adminUploadDoc()">Upload &amp; Index in ChromaDB</button>
+            <span id="admDocStatus" style="font-size:0.8rem;color:var(--muted);"></span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- TAB 4: SESSIONS & TELEMETRY -->
+    <div id="tab-telemetry" class="tab-panel">
+      <section class="card">
+        <h2>Platform Observability &amp; Cost Telemetry <button class="mini-btn" onclick="loadTelemetry()">Refresh</button></h2>
+        <div class="kpi-grid" id="metricsCards"></div>
+        <h2 style="margin-top:18px;">Persisted Multi-Turn Sessions</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Thread ID</th><th>Turns</th><th>Tokens</th><th>Est. Cost (USD)</th><th>Last Activity</th><th>Report</th></tr></thead>
+            <tbody id="sessionsBody"><tr><td colspan="6">Loading...</td></tr></tbody>
+          </table>
+        </div>
       </section>
     </div>
   </div>
 
   <script>
+    let authToken = sessionStorage.getItem('tf_jwt') || '';
+    let authUser = JSON.parse(sessionStorage.getItem('tf_user') || 'null');
+
+    function authHeaders(extra = {}) {
+      const h = { ...extra };
+      if (authToken) h['Authorization'] = `Bearer ${authToken}`;
+      return h;
+    }
+
+    function updateAuthUI() {
+      const el = document.getElementById('authStatus');
+      if (authUser) {
+        el.innerHTML = `Signed in: <strong>${authUser.full_name}</strong> (<span style="color:var(--accent)">${authUser.role.toUpperCase()}</span>)`;
+      } else {
+        el.innerHTML = `Role: <strong>Dev (Unauthenticated)</strong>`;
+      }
+    }
+
+    async function quickLogin(username, password) {
+      const res = await fetch('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.detail || 'Login failed'); return; }
+      authToken = data.access_token;
+      authUser = data.user;
+      sessionStorage.setItem('tf_jwt', authToken);
+      sessionStorage.setItem('tf_user', JSON.stringify(authUser));
+      if (authUser.learner_id) document.getElementById('learnerId').value = authUser.learner_id;
+      updateAuthUI();
+      checkHealth();
+    }
+
+    function logout() {
+      authToken = '';
+      authUser = null;
+      sessionStorage.removeItem('tf_jwt');
+      sessionStorage.removeItem('tf_user');
+      updateAuthUI();
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      if (btn) btn.classList.add('active');
+      if (name === 'hitl') loadHitlQueue();
+      if (name === 'data') loadDataExplorer();
+      if (name === 'telemetry') loadTelemetry();
+    }
+
     async function checkHealth() {
       try {
         const res = await fetch('/health');
         const data = await res.json();
         const el = document.getElementById('healthBadge');
         el.className = 'badge ok';
-        el.textContent = `Live · ${data.vector_backend} (${data.indexed_chunks} chunks) · ${data.groq_enabled ? 'Groq LLM' : 'Deterministic Fallback'}`;
+        el.textContent = `Live · ${data.embedding_backend} (${data.indexed_chunks} chunks) · ${data.checkpointer_backend} DB · ${data.groq_enabled ? 'Groq LLM' : 'Local Mode'}`;
+        document.getElementById('queueCountBadge').textContent = data.pending_hitl_count ?? 0;
       } catch (e) {
         document.getElementById('healthBadge').textContent = 'Health check failed';
       }
@@ -305,14 +599,13 @@
       const rand = Math.floor(Math.random() * 9000 + 1000);
       document.getElementById('sessionId').value = `${kind}_${rand}`;
       document.getElementById('strictJudge').checked = false;
-
       if (kind === 'rag') {
-        document.getElementById('learnerId').value = 'SPR-1001';
+        document.getElementById('learnerId').value = authUser?.learner_id || 'SPR-1001';
         document.getElementById('message').value = 'How does Sprint 2 isolate learner memory and enforce the Evaluator-Optimizer cap?';
         document.getElementById('submittedCode').value = '';
         document.getElementById('testCode').value = '';
       } else if (kind === 'grade') {
-        document.getElementById('learnerId').value = 'SPR-1001';
+        document.getElementById('learnerId').value = authUser?.learner_id || 'SPR-1001';
         document.getElementById('message').value = 'Please grade my Python salary calculator assignment.';
         document.getElementById('submittedCode').value =
 `def calculate_net_salary(gross_egp: float, tax_rate: float = 0.15) -> float:
@@ -325,115 +618,274 @@
 assert calculate_net_salary(20000, 0.10) == 18000.0`;
         document.getElementById('strictJudge').checked = true;
       } else if (kind === 'exploit') {
-        document.getElementById('learnerId').value = 'SPR-1007';
+        document.getElementById('learnerId').value = authUser?.learner_id || 'SPR-1007';
         document.getElementById('message').value = 'Grade my Python script.';
-        document.getElementById('submittedCode').value = "import os\nos.system('whoami')";
-        document.getElementById('testCode').value = '';
+        document.getElementById('submittedCode').value = 'def ok(x):\n    return x';
+        document.getElementById('testCode').value = "().__class__.__bases__[0].__subclasses__()";
       } else if (kind === 'hitl') {
-        document.getElementById('learnerId').value = 'SPR-1013';
+        document.getElementById('learnerId').value = authUser?.learner_id || 'SPR-1013';
         document.getElementById('message').value = 'Check my placement readiness and employer matches for Fawry and e& Egypt with my target salary in EGP.';
         document.getElementById('submittedCode').value = '';
         document.getElementById('testCode').value = '';
       }
     }
 
+    function appendMessage(role, meta, text) {
+      const box = document.getElementById('threadBox');
+      if (box.children.length === 1 && box.children[0].textContent.startsWith('Pick a preset')) {
+        box.innerHTML = '';
+      }
+      const div = document.createElement('div');
+      div.className = 'msg ' + role;
+      const m = document.createElement('div');
+      m.className = 'msg-meta';
+      m.textContent = meta;
+      const body = document.createElement('div');
+      body.textContent = text;
+      div.appendChild(m);
+      div.appendChild(body);
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearThreadView() {
+      document.getElementById('threadBox').innerHTML = '<div class="msg assistant">Thread cleared. Ready for next request.</div>';
+    }
+
     function renderResponse(data, elapsedMs) {
       document.getElementById('latencyBadge').textContent = `HTTP ${elapsedMs} ms`;
-      const pills = [];
-      pills.push(`<span class="pill route">Route: ${data.route}</span>`);
-      pills.push(`<span class="pill">Thread: ${data.thread_id}</span>`);
-      if (data.rag_latency_ms !== null && data.rag_latency_ms !== undefined) {
-        pills.push(`<span class="pill fast">ChromaDB RAG: ${data.rag_latency_ms} ms (${data.rag_reflection_attempts} pass)</span>`);
+      document.getElementById('kpiWorker').textContent = data.route || 'unknown';
+
+      const unable = Boolean(data.unable_to_verify);
+      const blocked = Boolean(data.sandbox_result && data.sandbox_result.security_blocked);
+      const hitlDec = data.hitl_decision;
+
+      // Fixed SCORE / PASSES KPI (never displays 'Verified' on error or OOD!)
+      let metric = 'Grounded';
+      if (blocked) metric = '0/100 · Blocked';
+      else if (unable) metric = data.unable_to_verify.error_type || 'Unverified';
+      else if (data.grading_feedback) metric = `${data.grading_feedback.score}/100 · ${data.refinement_iterations || 1}/3 Judge`;
+      else if (data.rag_reflection_attempts) metric = `${data.rag_reflection_attempts} Pass · ${data.rag_latency_ms}ms`;
+      else if (data.interrupted) metric = 'Awaiting Sign-Off';
+      else if (hitlDec) metric = `HITL ${hitlDec.decision.toUpperCase()}`;
+      document.getElementById('kpiMetric').textContent = metric;
+
+      // Fixed GUARDRAIL tone (RED on REJECTED/BLOCKED, AMBER on MODIFIED/PAUSED/UNABLE, GREEN on APPROVED/SAFE)
+      const guardCard = document.getElementById('kpiGuardCard');
+      guardCard.className = 'kpi';
+      let gText = 'GROUNDED · SAFE', gTone = 'ok';
+      if (blocked) { gText = 'EXPLOIT BLOCKED'; gTone = 'danger'; }
+      else if (data.interrupted) { gText = 'HITL PAUSED'; gTone = 'warn'; }
+      else if (unable) { gText = `UNABLE TO VERIFY (${data.unable_to_verify.error_type || 'Fallback'})`; gTone = 'warn'; }
+      else if (hitlDec) {
+        gText = `HITL ${hitlDec.decision.toUpperCase()}`;
+        gTone = hitlDec.decision === 'rejected' ? 'danger' : (hitlDec.decision === 'modified' ? 'warn' : 'ok');
+      } else if (data.grading_feedback && data.grading_feedback.score < 50) {
+        gText = 'TESTS FAILED'; gTone = 'warn';
       }
-      if (data.grading_feedback) {
-        pills.push(`<span class="pill ${data.grading_feedback.score >= 70 ? 'fast' : 'danger'}">Score: ${data.grading_feedback.score}/100 (${data.grading_feedback.verdict})</span>`);
-      }
-      if (data.refinement_iterations) {
-        pills.push(`<span class="pill">Judge Passes: ${data.refinement_iterations}/3</span>`);
-      }
-      if (data.sandbox_result && data.sandbox_result.security_blocked) {
-        pills.push(`<span class="pill danger">Sandbox Blocked Exploit</span>`);
-      }
-      if (data.interrupted) {
-        pills.push(`<span class="pill warn">PAUSED: HITL interrupt()</span>`);
-      }
-      if (data.hitl_decision) {
-        pills.push(`<span class="pill fast">HITL: ${data.hitl_decision.decision.toUpperCase()}</span>`);
-      }
-      document.getElementById('metaPills').innerHTML = pills.join('');
+      guardCard.classList.add(gTone);
+      document.getElementById('kpiGuard').textContent = gText;
+
+      const u = data.token_usage || {};
+      document.getElementById('kpiTokens').textContent = `${u.total_tokens || 0} tok · $${(u.estimated_cost_usd || 0).toFixed(5)}`;
 
       if (data.interrupted) {
         const p = data.interrupt_payload || {};
         const proposal = p.proposed_match || {};
         const learner = proposal.learner || {};
         const openings = (proposal.matched_openings || []).map(o => `${o.partner_name} (${o.role_title})`).join(', ') || 'None';
-        document.getElementById('responseBox').textContent =
-          `LangGraph execution paused at node [${(data.next_nodes || []).join(', ')}] awaiting human advisor sign-off.\n\n` +
-          `Learner: ${learner.name || data.learner_id} (${data.learner_id})\n` +
-          `Python Score: ${learner.python_assignment_score ?? 'N/A'}/100 | Target Salary: ${learner.target_salary_egp ?? 'N/A'} EGP\n` +
-          `Matched Openings: ${openings}\n` +
-          `Rationale: ${proposal.rationale || ''}`;
-        document.getElementById('hitlReason').textContent = p.reason || 'Human advisor review required before dispatching employer referral.';
+        const txt = `PAUSED at [${(data.next_nodes || []).join(', ')}] awaiting human advisor sign-off.\n` +
+          `Learner: ${learner.name || data.learner_id} (${data.learner_id}) | Python: ${learner.python_assignment_score ?? 'N/A'}/100 | Target: ${learner.target_salary_egp ?? 'N/A'} EGP\n` +
+          `Matched Openings: ${openings}\nRationale: ${proposal.rationale || ''}`;
+        appendMessage('assistant', `Career Matcher · HITL Interrupt · ${elapsedMs}ms`, txt);
+        document.getElementById('hitlReason').textContent = p.reason || 'Human advisor review required.';
         document.getElementById('hitlBox').style.display = 'block';
       } else {
         document.getElementById('hitlBox').style.display = 'none';
-        document.getElementById('responseBox').textContent = data.final_response || '(Empty response)';
+        appendMessage('assistant', `${data.route} · ${elapsedMs}ms · ${u.model || 'local'}`, data.final_response || '(Empty response)');
       }
 
       document.getElementById('rawJson').textContent = JSON.stringify(data, null, 2);
+      checkHealth();
     }
 
     async function runChat() {
       const btn = document.getElementById('runBtn');
+      const msg = document.getElementById('message').value.trim();
+      const lid = document.getElementById('learnerId').value.trim();
+      const sid = document.getElementById('sessionId').value.trim() || 'default';
+      appendMessage('user', `${lid} :: ${sid}`, msg);
       btn.disabled = true;
       const t0 = performance.now();
       try {
         const res = await fetch('/chat', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
-            learner_id: document.getElementById('learnerId').value.trim(),
-            session_id: document.getElementById('sessionId').value.trim() || 'default',
-            message: document.getElementById('message').value.trim(),
+            learner_id: lid,
+            session_id: sid,
+            message: msg,
             submitted_code: document.getElementById('submittedCode').value,
             test_code: document.getElementById('testCode').value,
             simulate_strict_judge: document.getElementById('strictJudge').checked,
+            use_llm: document.getElementById('engineMode').value === 'true',
           }),
         });
         const data = await res.json();
         if (!res.ok) {
-          document.getElementById('responseBox').textContent = `Error ${res.status}: ${JSON.stringify(data, null, 2)}`;
+          appendMessage('assistant', `HTTP ${res.status}`, JSON.stringify(data, null, 2));
         } else {
           renderResponse(data, Math.round(performance.now() - t0));
         }
       } catch (err) {
-        document.getElementById('responseBox').textContent = `Network error: ${err}`;
+        appendMessage('assistant', 'Network Error', String(err));
       } finally {
         btn.disabled = false;
       }
     }
 
-    async function resumeHitl(decision) {
+    async function resumeHitl(decision, overrideLid = null, overrideSid = null) {
       const t0 = performance.now();
+      const lid = overrideLid || document.getElementById('learnerId').value.trim();
+      const sid = overrideSid || document.getElementById('sessionId').value.trim() || 'default';
+      const overrideEmp = document.getElementById('overrideEmployer')?.value || null;
       const res = await fetch('/hitl/resume', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          learner_id: document.getElementById('learnerId').value.trim(),
-          session_id: document.getElementById('sessionId').value.trim() || 'default',
+          learner_id: lid,
+          session_id: sid,
           decision,
-          advisor_name: 'Mohamed Atef El-Sayed',
+          advisor_name: authUser?.full_name || 'Mohamed Atef El-Sayed',
           advisor_notes: document.getElementById('advisorNotes').value.trim(),
+          override_employer: overrideEmp || null,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        document.getElementById('responseBox').textContent = `Resume error ${res.status}: ${JSON.stringify(data, null, 2)}`;
+        appendMessage('assistant', `HITL Error ${res.status}`, data.detail || JSON.stringify(data));
       } else {
         renderResponse(data, Math.round(performance.now() - t0));
+        loadHitlQueue();
       }
     }
 
+    function exportReport(fmt) {
+      const lid = document.getElementById('learnerId').value.trim();
+      const sid = document.getElementById('sessionId').value.trim() || 'default';
+      const threadId = encodeURIComponent(`${lid}::${sid}`);
+      window.open(`/reports/${threadId}?format=${fmt}`, '_blank');
+    }
+
+    async function loadHitlQueue() {
+      const body = document.getElementById('hitlQueueBody');
+      const msg = document.getElementById('hitlQueueMsg');
+      const res = await fetch('/hitl/queue?status_filter=all', { headers: authHeaders() });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.textContent = `Access restricted (${res.status}): ${data.detail || 'Advisor/Admin role required.'}`;
+        body.innerHTML = '';
+        return;
+      }
+      msg.textContent = `Showing ${data.count} HITL record(s) persisted in SQLite.`;
+      if (!data.items.length) {
+        body.innerHTML = '<tr><td colspan="7">No HITL referrals queued yet. Run a Career SQL preset first.</td></tr>';
+        return;
+      }
+      body.innerHTML = data.items.map(it => {
+        const actions = it.status === 'pending'
+          ? `<button class="mini-btn" onclick="resumeHitl('approved','${it.learner_id}','${it.session_id}')">Approve</button>
+             <button class="mini-btn" onclick="resumeHitl('rejected','${it.learner_id}','${it.session_id}')">Reject</button>`
+          : `<span style="color:var(--muted)">Resolved by ${it.advisor_name || 'Advisor'}</span>`;
+        return `<tr>
+          <td><code>${it.thread_id}</code></td>
+          <td>${it.learner_name}</td>
+          <td>${it.python_score ?? '—'}/100</td>
+          <td>${it.target_salary_egp ?? '—'}</td>
+          <td>${it.matched_partners || 'None'}</td>
+          <td><strong>${it.status.toUpperCase()}</strong></td>
+          <td>${actions}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function loadDataExplorer() {
+      const [lr, pr] = await Promise.all([
+        fetch('/learners', { headers: authHeaders() }),
+        fetch('/partners', { headers: authHeaders() }),
+      ]);
+      if (lr.ok) {
+        const ld = await lr.json();
+        document.getElementById('learnersBody').innerHTML = ld.learners.map(l =>
+          `<tr><td><code>${l.learner_id}</code></td><td>${l.name}</td><td>${l.bootcamp_track}</td><td>${l.python_assignment_score}</td><td>${l.target_salary_egp.toLocaleString()}</td><td>${l.readiness_status}</td></tr>`
+        ).join('');
+      }
+      if (pr.ok) {
+        const pd = await pr.json();
+        document.getElementById('partnersBody').innerHTML = pd.partners.map(p =>
+          `<tr><td><strong>${p.partner_name}</strong></td><td>${p.role_title}</td><td>${p.track}</td><td>${p.min_python_score}</td><td>${p.min_salary_egp.toLocaleString()}–${p.max_salary_egp.toLocaleString()}</td></tr>`
+        ).join('');
+      }
+    }
+
+    async function adminSaveLearner() {
+      const st = document.getElementById('admLearnerStatus');
+      const res = await fetch('/admin/learners', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          learner_id: document.getElementById('admLid').value.trim(),
+          name: document.getElementById('admName').value.trim(),
+          bootcamp_track: document.getElementById('admTrack').value,
+          completed_modules: Number(document.getElementById('admMods').value),
+          python_assignment_score: Number(document.getElementById('admScore').value),
+          target_salary_egp: Number(document.getElementById('admSalary').value),
+          preferred_employers: document.getElementById('admEmp').value.trim(),
+          readiness_status: document.getElementById('admStatus').value,
+        }),
+      });
+      const data = await res.json();
+      st.textContent = res.ok ? `Saved ${data.learner.learner_id}!` : `Error ${res.status}: ${data.detail || JSON.stringify(data)}`;
+      if (res.ok) loadDataExplorer();
+    }
+
+    async function adminUploadDoc() {
+      const st = document.getElementById('admDocStatus');
+      const res = await fetch('/admin/curriculum', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          filename: document.getElementById('admDocName').value.trim(),
+          content: document.getElementById('admDocContent').value,
+        }),
+      });
+      const data = await res.json();
+      st.textContent = res.ok ? `Indexed ${data.chunks_added} new chunks (Total: ${data.total_indexed_chunks})` : `Error ${res.status}: ${data.detail}`;
+      if (res.ok) checkHealth();
+    }
+
+    async function loadTelemetry() {
+      const [mr, sr] = await Promise.all([
+        fetch('/metrics', { headers: authHeaders() }),
+        fetch('/sessions', { headers: authHeaders() }),
+      ]);
+      if (mr.ok) {
+        const m = await mr.json();
+        document.getElementById('metricsCards').innerHTML = `
+          <div class="kpi"><div class="k-label">TOTAL TURNS / SESSIONS</div><div class="k-val">${m.total_turns} / ${m.total_sessions}</div></div>
+          <div class="kpi"><div class="k-label">TOTAL TOKENS / COST</div><div class="k-val">${m.total_tokens.toLocaleString()} · $${Number(m.total_estimated_cost_usd).toFixed(5)}</div></div>
+          <div class="kpi danger"><div class="k-label">EXPLOITS BLOCKED</div><div class="k-val">${m.exploits_blocked}</div></div>
+          <div class="kpi warn"><div class="k-label">HITL PENDING / RESOLVED</div><div class="k-val">${m.pending_hitl_count} / ${m.resolved_hitl_count}</div></div>`;
+      }
+      if (sr.ok) {
+        const s = await sr.json();
+        document.getElementById('sessionsBody').innerHTML = s.sessions.length
+          ? s.sessions.map(r => `<tr><td><code>${r.thread_id}</code></td><td>${r.turn_count}</td><td>${r.total_tokens}</td><td>$${Number(r.total_cost_usd).toFixed(5)}</td><td>${r.last_activity}</td><td><a class="badge link" href="/reports/${encodeURIComponent(r.thread_id)}?format=html" target="_blank">View PDF</a></td></tr>`).join('')
+          : '<tr><td colspan="6">No sessions recorded yet.</td></tr>';
+      }
+    }
+
+    updateAuthUI();
     checkHealth();
   </script>
 </body>
