@@ -169,7 +169,8 @@ try:
                     exec(compile(stmt, "<sprints_test>", "exec"), env, env)
                     passed += 1
                 except AssertionError as ae:
-                    stderr_buf.write(f"Test failed: {stmt} ({ae})\n")
+                    detail = f" ({ae})" if str(ae) else ""
+                    stderr_buf.write(f"Test failed: {stmt}{detail}\n")
                     ok = False
                 except Exception as te:
                     stderr_buf.write(f"Test error on '{stmt}': {type(te).__name__}: {te}\n")
