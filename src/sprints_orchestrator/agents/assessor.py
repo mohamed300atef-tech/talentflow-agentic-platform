@@ -107,11 +107,12 @@ def assessor_worker_node(state: OrchestratorState) -> dict[str, Any]:
     )
 
     strengths = []
+    syntax_valid = "SyntaxError" not in sandbox.stderr
     if sandbox.passed_tests > 0:
         strengths.append(f"Passed {sandbox.passed_tests}/{sandbox.total_tests} automated Sprints unit tests.")
-    if "def " in code:
+    if syntax_valid and "def " in code:
         strengths.append("Clean modular function definition detected.")
-    if '"""' in code or "'''" in code:
+    if syntax_valid and ('"""' in code or "'''" in code):
         strengths.append("Includes Python docstring documentation.")
 
     improvements = []
