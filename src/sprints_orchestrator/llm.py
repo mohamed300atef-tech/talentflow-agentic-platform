@@ -38,14 +38,15 @@ def call_groq_llm(
     Never raises network exceptions so the LangGraph orchestrator degrades gracefully
     when running in offline/sandboxed test environments.
     """
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    api_key = os.getenv("GROQ_API_KEY", "").strip().strip('"').strip("'")
     if not api_key:
         return None
 
     primary_model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile"
-    models_to_try = [primary_model]
-    if primary_model != "llama-3.3-70b-versatile":
-        models_to_try.append("llama-3.3-70b-versatile")
+    models_to_try: list[str] = []
+    for candidate in (primary_model, "llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
+        if candidate and candidate not in models_to_try:
+            models_to_try.append(candidate)
 
     for model in models_to_try:
         try:
@@ -54,6 +55,8 @@ def call_groq_llm(
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "User-Agent": "TalentFlowAI/2.0",
                 },
                 json={
                     "model": model,
@@ -67,6 +70,11 @@ def call_groq_llm(
                 timeout=timeout,
             )
             if resp.status_code != 200:
+                print(
+                    f"[llm] Groq non-200 response: status={resp.status_code} model={model} "
+                    f"body={resp.text[:160]}",
+                    flush=True,
+                )
                 continue
             data = resp.json()
             choices = data.get("choices") or []
@@ -75,6 +83,7 @@ def call_groq_llm(
             content = choices[0].get("message", {}).get("content", "").strip()
             if content:
                 return content
-        except Exception:
+        except Exception as exc:
+            print(f"[llm] Groq request exception on model={model}: {type(exc).__name__}", flush=True)
             continue
     return None
