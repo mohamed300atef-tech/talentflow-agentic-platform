@@ -254,7 +254,7 @@ def test_advisor_multipart_curriculum_query_covers_both_facts(app: SprintsOrches
     ans = out["state"]["final_response"]
     assert out["state"]["curriculum_answer"]["grounded"] is True
     assert "1000" in ans
-    assert "3" in ans
+    assert "3 refinement iterations" in ans
 
 
 def test_assessor_syntax_error_does_not_claim_clean_function(app: SprintsOrchestratorApp) -> None:
