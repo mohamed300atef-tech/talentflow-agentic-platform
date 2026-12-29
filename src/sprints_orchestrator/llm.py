@@ -81,8 +81,8 @@ def call_groq_llm(
     system_prompt: str,
     user_prompt: str,
     temperature: float = 0.2,
-    max_tokens: int = 420,
-    timeout: float = 12.0,
+    max_tokens: int = 1024,
+    timeout: float = 15.0,
 ) -> str | None:
     """Invoke Groq Chat Completions API and return assistant text, or None on failure.
 
