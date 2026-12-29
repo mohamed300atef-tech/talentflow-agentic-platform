@@ -1,12 +1,13 @@
-"""Career Matcher ReAct Agent Node — Live SQLite Database Grounding.
+"""Career Matcher SQL Agent Node — Read-Only SQLite Grounding & Bilingual Coaching.
 
 Maps to Sprints Curriculum:
-- Sprint 1, Module 3: Equips a ReAct agent with the custom read-only SQLite tool
-  (`query_sprints_learner_db`) to query `sprints_learner_db.sqlite` for learner
-  progress, Python assignment score, target salary in EGP, preferred employers,
-  and Egyptian hiring partner openings (Fawry, e& Egypt, Swvl, Vodafone Egypt).
-- Quality Bar: Prevents hallucination by grounding every qualification strictly in
-  SQLite records and returning a structured 'Unable to verify' response on DB errors.
+- Sprint 1, Module 3: Queries `sprints_learner_db.sqlite` via parameterized read-only SQL
+  (`?mode=ro`) to verify learner progress, Python assignment score, target salary in EGP,
+  preferred employers, and Egyptian hiring partner openings (Fawry, e& Egypt, Swvl,
+  Vodafone Egypt).
+- Quality Bar: Zero hallucinated placements (every number and opening comes strictly from
+  SQLite) + optional Groq bilingual rationale enrichment + structured `'Unable to verify'`
+  fallback on DB errors.
 """
 
 from __future__ import annotations
@@ -17,6 +18,12 @@ from typing import Any
 from langchain_core.messages import AIMessage
 
 from sprints_orchestrator.config import DEFAULT_CONFIG
+from sprints_orchestrator.llm import (
+    call_groq_llm_with_usage,
+    empty_token_usage,
+    is_groq_enabled,
+    merge_token_usage,
+)
 from sprints_orchestrator.schemas import (
     AgentHandoffMessage,
     CareerMatchProposal,
@@ -29,22 +36,25 @@ from sprints_orchestrator.tools.sql_tool import execute_readonly_sql
 
 
 def build_career_matcher_node(db_path: Path = DEFAULT_CONFIG.learner_db_path):
-    """Factory returning the LangGraph Career Matcher ReAct node bound to SQLite."""
+    """Factory returning the LangGraph Career Matcher node bound to SQLite."""
 
     def career_matcher_node(state: OrchestratorState) -> dict[str, Any]:
-        """Run ReAct Thought-Action-Observation SQL lookup and propose grounded matches."""
+        """Run grounded read-only SQL lookup and propose verified career matches."""
         learner_id = state.get("learner_id", "").strip()
+        user_query = state.get("user_query", "").strip()
+        use_llm = bool(state.get("use_llm", True))
         handoffs = list(state.get("handoff_log", []))
+        prior_usage = state.get("token_usage") or empty_token_usage()
         sql_trace: list[str] = []
 
-        # ReAct Step 1: Query verified learner profile from SQLite
+        # Step 1: Query verified learner profile from read-only SQLite
         learner_sql = (
             "SELECT learner_id, name, bootcamp_track, completed_modules, "
             "python_assignment_score, target_salary_egp, preferred_employers, "
             "readiness_status FROM learners WHERE learner_id = ?"
         )
-        sql_trace.append(f"Thought: Verify live record for {learner_id} in sprints_learner_db.sqlite.")
-        sql_trace.append(f"Action: query_sprints_learner_db(learner_id='{learner_id}')")
+        sql_trace.append(f"Thought: Verify live record for {learner_id} in sprints_learner_db.sqlite (read-only).")
+        sql_trace.append(f"Action: execute_readonly_sql(learners WHERE learner_id='{learner_id}')")
 
         res = execute_readonly_sql(learner_sql, params=(learner_id,), db_path=db_path)
         if not res["ok"]:
@@ -65,6 +75,7 @@ def build_career_matcher_node(db_path: Path = DEFAULT_CONFIG.learner_db_path):
                 "unable_to_verify": fb,
                 "hitl_required": False,
                 "handoff_log": handoffs,
+                "token_usage": prior_usage,
                 "final_response": msg,
                 "messages": [AIMessage(content=msg)],
             }
@@ -91,6 +102,7 @@ def build_career_matcher_node(db_path: Path = DEFAULT_CONFIG.learner_db_path):
                 "unable_to_verify": fb,
                 "hitl_required": False,
                 "handoff_log": handoffs,
+                "token_usage": prior_usage,
                 "final_response": msg,
                 "messages": [AIMessage(content=msg)],
             }
@@ -102,13 +114,13 @@ def build_career_matcher_node(db_path: Path = DEFAULT_CONFIG.learner_db_path):
             f"Target={learner.target_salary_egp:,} EGP | Status={learner.readiness_status}"
         )
 
-        # ReAct Step 2: Query matching Egyptian hiring partner openings for track
+        # Step 2: Query matching Egyptian hiring partner openings for track
         openings_sql = (
             "SELECT partner_name, role_title, track, min_python_score, "
             "min_salary_egp, max_salary_egp, location "
             "FROM hiring_partners WHERE track = ? ORDER BY max_salary_egp DESC"
         )
-        sql_trace.append(f"Action: query_sprints_learner_db(hiring_partners for track='{learner.bootcamp_track}')")
+        sql_trace.append(f"Action: execute_readonly_sql(hiring_partners WHERE track='{learner.bootcamp_track}')")
         openings_res = execute_readonly_sql(openings_sql, params=(learner.bootcamp_track,), db_path=db_path)
 
         if not openings_res["ok"]:
@@ -119,6 +131,7 @@ def build_career_matcher_node(db_path: Path = DEFAULT_CONFIG.learner_db_path):
                 "unable_to_verify": fb,
                 "hitl_required": False,
                 "handoff_log": handoffs,
+                "token_usage": prior_usage,
                 "final_response": msg,
                 "messages": [AIMessage(content=msg)],
             }
@@ -174,6 +187,28 @@ def build_career_matcher_node(db_path: Path = DEFAULT_CONFIG.learner_db_path):
                 f"status={learner.readiness_status}) requires human advisor guidance."
             )
 
+        # Optional bilingual grounded coaching note via Groq when live LLM is enabled
+        merged_usage = prior_usage
+        if use_llm and is_groq_enabled():
+            llm_note, usage = call_groq_llm_with_usage(
+                system_prompt=(
+                    "You are the Sprints Career Advisor Assistant. Write a 2-sentence grounded placement "
+                    "brief strictly from the verified SQLite data provided. Never invent salaries, scores, "
+                    "or employers. Reply in the same language as the learner's query (Arabic or English)."
+                ),
+                user_prompt=(
+                    f"Query: {user_query}\n"
+                    f"Learner: {learner.model_dump()}\n"
+                    f"Matched Openings: {[m.model_dump() for m in matched]}\n"
+                    f"Eligible: {eligible}\nBaseline Rationale: {rationale}"
+                ),
+                temperature=0.1,
+                max_tokens=220,
+            )
+            merged_usage = merge_token_usage(prior_usage, usage)
+            if llm_note:
+                rationale = f"{rationale}\n\nAdvisor Brief: {llm_note}"
+
         proposal = CareerMatchProposal(
             learner=learner,
             eligible_for_referral=eligible,
@@ -205,6 +240,7 @@ def build_career_matcher_node(db_path: Path = DEFAULT_CONFIG.learner_db_path):
             "hitl_required": True,
             "hitl_reason": hitl_reason,
             "handoff_log": handoffs,
+            "token_usage": merged_usage,
         }
 
     return career_matcher_node
