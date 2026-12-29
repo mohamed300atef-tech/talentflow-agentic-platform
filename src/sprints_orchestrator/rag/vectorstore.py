@@ -199,7 +199,12 @@ class SprintsCurriculumVectorStore:
         self.backend_name = "chromadb" if _CHROMADB_AVAILABLE else "chromadb-local-fallback"
 
         if _CHROMADB_AVAILABLE and chromadb is not None:
-            self._client: Any = chromadb.PersistentClient(path=str(self.config.chroma_persist_dir))
+            from chromadb.config import Settings as ChromaSettings
+
+            self._client: Any = chromadb.PersistentClient(
+                path=str(self.config.chroma_persist_dir),
+                settings=ChromaSettings(anonymized_telemetry=False),
+            )
         else:
             self._client = _LocalChromaClient(path=str(self.config.chroma_persist_dir))
 
