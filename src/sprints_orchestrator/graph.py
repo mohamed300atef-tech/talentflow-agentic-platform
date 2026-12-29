@@ -239,6 +239,7 @@ class SprintsOrchestratorApp:
         test_code: str = "",
         simulate_strict_judge: bool = False,
         session_suffix: str = "default",
+        use_llm: bool = True,
     ) -> dict[str, Any]:
         """Execute a single learner turn inside an isolated MemorySaver thread."""
         cfg = self._thread_config(learner_id, session_suffix)
@@ -249,6 +250,7 @@ class SprintsOrchestratorApp:
             "submitted_code": submitted_code,
             "test_code": test_code,
             "simulate_strict_judge": simulate_strict_judge,
+            "use_llm": use_llm,
         }
         result = self.graph.invoke(payload, config=cfg)
         state_snapshot = self.graph.get_state(cfg)
