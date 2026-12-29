@@ -4,8 +4,8 @@ Maps to Sprints Curriculum:
 - Sprint 1, Module 1: Retrieves grounded Sprints curriculum chunks from ChromaDB
   within the <1000ms latency SLA.
 - Sprint 2, Module 7: Implements an Agentic RAG loop inside the Advisor node with
-  self-reflection document grading and automatic query rewriting when initial
-  retrieval relevance is below threshold.
+  self-reflection document grading, multi-part sub-query retrieval, out-of-domain
+  rejection, and automatic query rewriting when initial relevance is below threshold.
 """
 
 from __future__ import annotations
@@ -28,10 +28,26 @@ from sprints_orchestrator.schemas import (
 from sprints_orchestrator.state import OrchestratorState
 
 
+STOPWORDS: frozenset[str] = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "what", "how", "does",
+        "are", "was", "were", "can", "you", "your", "about", "into", "give", "show",
+        "tell", "please", "today", "many", "much", "when", "where", "which", "who",
+        "why", "will", "would", "could", "should", "have", "has", "had", "not", "but",
+        "all", "any", "its", "our", "out", "use", "using", "used", "explain", "describe",
+    }
+)
+
 QUERY_EXPANSION_HINTS: dict[str, str] = {
     "rag": "ChromaDB vector store chunking self-reflection Agentic RAG",
+    "chromadb": "ChromaDB vector store chunking latency SLA 1000ms",
+    "latency": "ChromaDB latency SLA 1000ms retrieval",
+    "sla": "ChromaDB latency SLA 1000ms retrieval",
     "memory": "MemorySaver checkpointer thread_id session isolation LangGraph",
     "grade": "Evaluator-Optimizer LLM-as-a-Judge Python REPL sandbox 3 iterations",
+    "evaluator": "Evaluator-Optimizer LLM-as-a-Judge cap 3 iterations",
+    "optimizer": "Evaluator-Optimizer LLM-as-a-Judge cap 3 iterations",
+    "iteration": "Evaluator-Optimizer maximum 3 refinement iterations cap",
     "sandbox": "Python REPL AST forbidden imports timeout security sandbox",
     "salary": "EGP salary band Fawry e& Egypt Swvl Vodafone Egypt readiness",
     "hitl": "Human-in-the-Loop interrupt MemorySaver career placement escalation",
@@ -40,26 +56,50 @@ QUERY_EXPANSION_HINTS: dict[str, str] = {
 }
 
 
-def reflect_on_retrieval(query: str, chunks: list[RetrievedChunk]) -> RetrievalReflection:
-    """Self-reflection grader assessing retrieved chunk relevance and faithfulness."""
+def _extract_content_terms(query: str) -> set[str]:
+    """Return meaningful lowercase content terms excluding common English stopwords."""
+    raw = re.findall(r"[a-z0-9_]{3,}", query.lower())
+    filtered = {t for t in raw if t not in STOPWORDS}
+    return filtered or set(raw)
+
+
+def _split_multipart_query(query: str) -> list[str]:
+    """Split compound multi-topic questions into focused sub-queries when appropriate."""
+    parts = [p.strip(" ?.") for p in re.split(r"\s+(?:and|&)\s+|;\s+", query, flags=re.IGNORECASE)]
+    substantive = [p for p in parts if len(_extract_content_terms(p)) >= 2]
+    if len(substantive) >= 2:
+        return substantive[:3]
+    return [query]
+
+
+def reflect_on_retrieval(original_query: str, chunks: list[RetrievedChunk]) -> RetrievalReflection:
+    """Self-reflection grader assessing retrieved chunk relevance against the ORIGINAL user query."""
     if not chunks:
         return RetrievalReflection(
             is_relevant=False,
             relevance_score=0.0,
             faithfulness_check="insufficient",
-            rewritten_query=f"Sprints Advanced Agentic AI curriculum {query}",
+            rewritten_query=f"Sprints Advanced Agentic AI curriculum {original_query}",
             critique="No chunks returned from ChromaDB; expanding query with Sprints terms.",
         )
 
-    query_terms = {t for t in re.findall(r"[a-z0-9_]{3,}", query.lower())}
-    top_sim = max(c.similarity for c in chunks)
-    combined_text = " ".join(c.content.lower() for c in chunks[:2])
-    overlap = (
-        sum(1 for t in query_terms if t in combined_text) / max(1, len(query_terms))
-    )
-    blended_score = round(min(1.0, 0.55 * top_sim + 0.45 * overlap), 3)
+    query_terms = _extract_content_terms(original_query)
+    if not query_terms:
+        return RetrievalReflection(
+            is_relevant=False,
+            relevance_score=0.0,
+            faithfulness_check="insufficient",
+            critique="Query contained no substantive terms.",
+        )
 
-    if blended_score >= 0.25 or overlap >= 0.35:
+    top_sim = max(c.similarity for c in chunks[:3])
+    combined_text = " ".join(c.content.lower() for c in chunks[:3])
+    matched_terms = sum(1 for t in query_terms if t in combined_text)
+    overlap = matched_terms / len(query_terms)
+    blended_score = round(min(1.0, 0.50 * top_sim + 0.50 * overlap), 3)
+
+    # Require real lexical grounding against the original query (prevents out-of-domain false grounding)
+    if (overlap >= 0.34 and blended_score >= 0.25) or (overlap >= 0.25 and top_sim >= 0.30):
         return RetrievalReflection(
             is_relevant=True,
             relevance_score=blended_score,
@@ -67,16 +107,46 @@ def reflect_on_retrieval(query: str, chunks: list[RetrievedChunk]) -> RetrievalR
             critique="Retrieved Sprints curriculum chunks directly cover the learner's query.",
         )
 
-    # Build targeted query rewrite using domain expansion hints
-    expansions = [hint for kw, hint in QUERY_EXPANSION_HINTS.items() if kw in query.lower()]
-    rewritten = f"{query} {' '.join(expansions) if expansions else 'Sprints Sprint 1 Sprint 2 LangGraph ChromaDB'}"
+    # Only expand using domain hints actually triggered by the user's query (avoid blind keyword stuffing)
+    q_lower = original_query.lower()
+    expansions = [hint for kw, hint in QUERY_EXPANSION_HINTS.items() if kw in q_lower]
+    rewritten = f"{original_query} {' '.join(expansions)}".strip() if expansions else None
     return RetrievalReflection(
         is_relevant=False,
         relevance_score=blended_score,
-        faithfulness_check="needs_rewrite",
-        rewritten_query=rewritten.strip(),
-        critique="Initial retrieval relevance below threshold; rewriting query for second pass.",
+        faithfulness_check="needs_rewrite" if rewritten else "insufficient",
+        rewritten_query=rewritten,
+        critique=(
+            "Initial retrieval relevance below threshold; rewriting query with domain hints."
+            if rewritten
+            else "Query terms do not match the Sprints curriculum knowledge base."
+        ),
     )
+
+
+def _retrieve_with_multipart(
+    vectorstore: SprintsCurriculumVectorStore,
+    query: str,
+    top_k: int,
+) -> tuple[list[RetrievedChunk], float]:
+    """Retrieve chunks for both the full query and any compound sub-clauses, deduplicating by module."""
+    sub_queries = _split_multipart_query(query)
+    if len(sub_queries) == 1:
+        return vectorstore.retrieve(query, top_k=top_k)
+
+    best_by_key: dict[tuple[str, str], RetrievedChunk] = {}
+    total_ms = 0.0
+    for sq in [query, *sub_queries]:
+        found, ms = vectorstore.retrieve(sq, top_k=top_k)
+        total_ms += ms
+        for chunk in found:
+            key = (chunk.source, chunk.module)
+            prev = best_by_key.get(key)
+            if prev is None or chunk.similarity > prev.similarity:
+                best_by_key[key] = chunk
+
+    merged = sorted(best_by_key.values(), key=lambda c: c.similarity, reverse=True)
+    return merged[: max(top_k, 4)], round(total_ms, 2)
 
 
 def build_advisor_node(
@@ -88,8 +158,36 @@ def build_advisor_node(
     def advisor_node(state: OrchestratorState) -> dict[str, Any]:
         """Execute Agentic RAG with self-reflection and emit grounded curriculum answers."""
         learner_id = state.get("learner_id", "UNKNOWN")
-        original_query = state.get("user_query", "")
+        original_query = (state.get("user_query") or "").strip()
         handoffs = list(state.get("handoff_log", []))
+
+        # Guard 1: Reject empty or whitespace-only queries cleanly
+        if not original_query:
+            fb = UnableToVerifyResponse(
+                component="orchestrator",
+                reason="Empty query received. Please enter a Sprints curriculum, Python grading, or career placement question.",
+                error_type="EmptyQueryError",
+            )
+            handoffs.append(
+                AgentHandoffMessage(
+                    sender="advisor",
+                    recipient="orchestrator",
+                    task_type="worker_result",
+                    learner_id=learner_id,
+                    payload=fb.model_dump(),
+                    status="unable_to_verify",
+                ).model_dump()
+            )
+            msg = f"Unable to verify: {fb.reason}"
+            return {
+                "rag_chunks": [],
+                "rag_latency_ms": 0.0,
+                "rag_reflection_attempts": 1,
+                "unable_to_verify": fb.model_dump(),
+                "handoff_log": handoffs,
+                "final_response": msg,
+                "messages": [AIMessage(content=msg)],
+            }
 
         current_query = original_query
         attempts = 0
@@ -105,9 +203,14 @@ def build_advisor_node(
         try:
             for attempt in range(1, config.rag_max_rewrites + 2):
                 attempts = attempt
-                chunks, latency_ms = vectorstore.retrieve(current_query, top_k=config.rag_top_k)
+                chunks, latency_ms = _retrieve_with_multipart(
+                    vectorstore,
+                    current_query,
+                    top_k=config.rag_top_k,
+                )
                 total_latency_ms = latency_ms
-                reflection = reflect_on_retrieval(current_query, chunks)
+                # Always grade faithfulness against the ORIGINAL user query
+                reflection = reflect_on_retrieval(original_query, chunks)
                 if reflection.is_relevant or not reflection.rewritten_query:
                     break
                 current_query = reflection.rewritten_query
@@ -134,6 +237,56 @@ def build_advisor_node(
                 "messages": [AIMessage(content=f"Unable to verify: {fb.reason}")],
             }
 
+        # Guard 2: Refuse out-of-domain queries instead of falsely claiming GROUNDED
+        if not reflection.is_relevant:
+            fb = UnableToVerifyResponse(
+                component="chromadb_rag",
+                reason=(
+                    f"Out-of-domain query detected (self-reflection relevance={reflection.relevance_score:.2f} "
+                    f"below grounding threshold). I can only answer verified questions about the Sprints "
+                    f"curriculum (LangGraph, ChromaDB RAG, Python Sandbox, ReAct SQL, HITL) or career placement."
+                ),
+                error_type="OutOfDomainQuery",
+            )
+            structured_refusal = CurriculumAnswer(
+                answer=f"Unable to verify: {fb.reason}",
+                citations=[],
+                retrieval_latency_ms=total_latency_ms,
+                reflection_attempts=attempts,
+                grounded=False,
+            )
+            handoffs.append(
+                AgentHandoffMessage(
+                    sender="advisor",
+                    recipient="orchestrator",
+                    task_type="worker_result",
+                    learner_id=learner_id,
+                    payload=fb.model_dump(),
+                    status="unable_to_verify",
+                ).model_dump()
+            )
+            return {
+                "rag_chunks": [],
+                "rag_latency_ms": total_latency_ms,
+                "rag_reflection_attempts": attempts,
+                "curriculum_answer": structured_refusal.model_dump(),
+                "unable_to_verify": fb.model_dump(),
+                "handoff_log": handoffs,
+                "final_response": structured_refusal.answer,
+                "messages": [AIMessage(content=structured_refusal.answer)],
+            }
+
+        # Deduplicate top chunks by (sprint, module) so multi-part queries cover distinct modules
+        distinct_chunks: list[RetrievedChunk] = []
+        seen_modules: set[tuple[str, str]] = set()
+        for c in chunks:
+            key = (c.sprint, c.module)
+            if key not in seen_modules:
+                seen_modules.add(key)
+                distinct_chunks.append(c)
+            if len(distinct_chunks) >= 3:
+                break
+
         citations = [
             CurriculumCitation(
                 source=c.source,
@@ -141,12 +294,12 @@ def build_advisor_node(
                 module=c.module,
                 relevance_score=c.similarity,
             )
-            for c in chunks[:3]
+            for c in distinct_chunks
         ]
 
         # Synthesize grounded response strictly from retrieved Sprints chunks (Groq LLM when online)
         context_block = "\n\n".join(
-            f"[{c.sprint} | {c.module} | source={c.source}]\n{c.content}" for c in chunks[:3]
+            f"[{c.sprint} | {c.module} | source={c.source}]\n{c.content}" for c in distinct_chunks
         )
         llm_answer = call_groq_llm(
             system_prompt=(
@@ -168,8 +321,9 @@ def build_advisor_node(
             )
         else:
             bullet_lines: list[str] = []
-            for c in chunks[:2]:
-                snippet = " ".join(c.content.splitlines()[1:4]).strip() or c.content[:260]
+            for c in distinct_chunks:
+                body_lines = [ln.strip() for ln in c.content.splitlines()[1:] if ln.strip()]
+                snippet = " ".join(body_lines[:5]).strip() or c.content[:360]
                 bullet_lines.append(f"- **[{c.sprint} | {c.module}]**: {snippet}")
 
             answer_text = (
@@ -212,7 +366,7 @@ def build_advisor_node(
                     "similarity": c.similarity,
                     "content": c.content,
                 }
-                for c in chunks
+                for c in distinct_chunks
             ],
             "rag_latency_ms": total_latency_ms,
             "rag_reflection_attempts": attempts,
