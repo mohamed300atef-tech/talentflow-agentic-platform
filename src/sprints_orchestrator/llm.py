@@ -42,32 +42,39 @@ def call_groq_llm(
     if not api_key:
         return None
 
-    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
-    try:
-        resp = httpx.post(
-            GROQ_API_URL,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            },
-            timeout=timeout,
-        )
-        if resp.status_code != 200:
-            return None
-        data = resp.json()
-        choices = data.get("choices") or []
-        if not choices:
-            return None
-        content = choices[0].get("message", {}).get("content", "").strip()
-        return content or None
-    except Exception:
-        return None
+    primary_model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile"
+    models_to_try = [primary_model]
+    if primary_model != "llama-3.3-70b-versatile":
+        models_to_try.append("llama-3.3-70b-versatile")
+
+    for model in models_to_try:
+        try:
+            resp = httpx.post(
+                GROQ_API_URL,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                },
+                timeout=timeout,
+            )
+            if resp.status_code != 200:
+                continue
+            data = resp.json()
+            choices = data.get("choices") or []
+            if not choices:
+                continue
+            content = choices[0].get("message", {}).get("content", "").strip()
+            if content:
+                return content
+        except Exception:
+            continue
+    return None
