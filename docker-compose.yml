@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: talentflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: talentflow
+      POSTGRES_PASSWORD: talentflow_secure_password
+      POSTGRES_DB: talentflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U talentflow -d talentflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: talentflow-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:7860"
+    environment:
+      PORT: "7860"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      GROQ_MODEL: "${GROQ_MODEL:-openai/gpt-oss-120b}"
+      TALENTFLOW_AUTH_REQUIRED: "${TALENTFLOW_AUTH_REQUIRED:-true}"
+      TALENTFLOW_JWT_SECRET: "${TALENTFLOW_JWT_SECRET:-replace-with-32-byte-random-secret}"
+      TALENTFLOW_ALLOWED_ORIGINS: "${TALENTFLOW_ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}"
+      TALENTFLOW_RATE_LIMIT_PER_MIN: "${TALENTFLOW_RATE_LIMIT_PER_MIN:-60}"
+      CHECKPOINTER_BACKEND: "postgres"
+      DATABASE_URL: "postgresql://talentflow:talentflow_secure_password@postgres:5432/talentflow"
+      EMBEDDING_BACKEND: "${EMBEDDING_BACKEND:-onnx}"
+      TALENTFLOW_DOWNLOAD_EMBEDDINGS: "${TALENTFLOW_DOWNLOAD_EMBEDDINGS:-true}"
+    volumes:
+      - talentflow_data:/app/data
+
+volumes:
+  postgres_data:
+  talentflow_data:
