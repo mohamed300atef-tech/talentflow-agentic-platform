@@ -60,6 +60,10 @@ class ChatRequest(BaseModel):
         max_length=64,
         description="Session suffix combined with learner_id to form the MemorySaver thread_id.",
     )
+    use_llm: bool = Field(
+        default=True,
+        description="Use Groq Live LLM when configured (True), or force zero-cost deterministic local synthesis (False).",
+    )
 
 
 class ChatResponse(BaseModel):
@@ -238,6 +242,7 @@ def chat(req: ChatRequest) -> ChatResponse:
         test_code=req.test_code,
         simulate_strict_judge=req.simulate_strict_judge,
         session_suffix=req.session_id,
+        use_llm=req.use_llm,
     )
     return _build_chat_response(req.learner_id, req.session_id, raw)
 
