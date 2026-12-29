@@ -1,11 +1,12 @@
-"""Advisor Agent Node — Agentic RAG with Self-Reflection & Arabic Cross-Lingual Retrieval.
+"""Advisor Agent Node — Agentic RAG with Self-Reflection, Multilingual Support & Token Telemetry.
 
 Maps to Sprints Curriculum:
 - Sprint 1, Module 1: Retrieves grounded Sprints curriculum chunks from ChromaDB
   within the <1000ms latency SLA.
 - Sprint 2, Module 7: Implements an Agentic RAG loop inside the Advisor node with
   self-reflection document grading, multi-part sub-query retrieval, Arabic-to-English
-  domain bridging, out-of-domain rejection, and automatic query rewriting.
+  domain bridging, out-of-domain rejection, word-boundary-safe local synthesis,
+  and token/cost observability.
 """
 
 from __future__ import annotations
@@ -16,8 +17,16 @@ from typing import Any
 from langchain_core.messages import AIMessage
 
 from sprints_orchestrator.config import DEFAULT_CONFIG, OrchestratorConfig
-from sprints_orchestrator.llm import call_groq_llm
-from sprints_orchestrator.rag.vectorstore import RetrievedChunk, SprintsCurriculumVectorStore
+from sprints_orchestrator.llm import (
+    call_groq_llm_with_usage,
+    empty_token_usage,
+    merge_token_usage,
+)
+from sprints_orchestrator.rag.vectorstore import (
+    RetrievedChunk,
+    SprintsCurriculumVectorStore,
+    normalize_multilingual_text,
+)
 from sprints_orchestrator.schemas import (
     AgentHandoffMessage,
     CurriculumAnswer,
@@ -88,6 +97,22 @@ QUERY_EXPANSION_HINTS: dict[str, str] = {
 }
 
 
+def _clean_snippet(content: str, max_chars: int = 950) -> str:
+    """Build a readable local-mode snippet that NEVER cuts off mid-word."""
+    body_lines = [ln.strip() for ln in content.splitlines()[1:] if ln.strip()]
+    joined = " ".join(body_lines[:6]).strip() or content.strip()
+    if len(joined) <= max_chars:
+        return joined
+    cut = joined[:max_chars]
+    last_period = max(cut.rfind(". "), cut.rfind(".\n"), cut.rfind("؟ "), cut.rfind("! "))
+    if last_period >= int(max_chars * 0.65):
+        return cut[: last_period + 1].strip()
+    last_space = cut.rfind(" ")
+    if last_space > 0:
+        return cut[:last_space].rstrip(" ,;:-") + "..."
+    return cut.rstrip() + "..."
+
+
 def _bridge_arabic_query(query: str) -> str:
     """Append matched English curriculum concepts when a query contains Arabic domain terms."""
     bridged_terms: list[str] = []
@@ -100,10 +125,16 @@ def _bridge_arabic_query(query: str) -> str:
 
 
 def _extract_content_terms(query: str) -> set[str]:
-    """Return meaningful lowercase ASCII content terms excluding common English stopwords."""
-    raw = re.findall(r"[a-z0-9_]{3,}", query.lower())
-    filtered = {t for t in raw if t not in STOPWORDS}
-    return filtered or set(raw)
+    """Return meaningful lowercase ASCII or Arabic content terms excluding English stopwords."""
+    norm = normalize_multilingual_text(query)
+    ascii_terms = re.findall(r"[a-z0-9_]{3,}", norm)
+    filtered = {t for t in ascii_terms if t not in STOPWORDS}
+    if filtered:
+        return filtered
+    # If query has no ASCII domain terms, fall back to Unicode (e.g., Arabic) words >= 3 chars
+    # so uploaded Arabic curriculum documents can also be matched accurately.
+    unicode_terms = {t for t in re.findall(r"[^\W_]{3,}", norm, flags=re.UNICODE) if t not in STOPWORDS}
+    return unicode_terms or set(ascii_terms)
 
 
 def _split_multipart_query(query: str) -> list[str]:
@@ -137,12 +168,11 @@ def reflect_on_retrieval(original_query: str, chunks: list[RetrievedChunk]) -> R
         )
 
     top_sim = max(c.similarity for c in chunks[:3])
-    combined_text = " ".join(c.content.lower() for c in chunks[:3])
+    combined_text = normalize_multilingual_text(" ".join(c.content for c in chunks[:3]))
     matched_terms = sum(1 for t in query_terms if t in combined_text)
     overlap = matched_terms / len(query_terms)
     blended_score = round(min(1.0, 0.50 * top_sim + 0.50 * overlap), 3)
 
-    # Require real lexical grounding against the original (or Arabic-bridged) query
     if (overlap >= 0.34 and blended_score >= 0.25) or (overlap >= 0.25 and top_sim >= 0.30):
         return RetrievalReflection(
             is_relevant=True,
@@ -151,7 +181,6 @@ def reflect_on_retrieval(original_query: str, chunks: list[RetrievedChunk]) -> R
             critique="Retrieved Sprints curriculum chunks directly cover the learner's query.",
         )
 
-    # Only expand using domain hints actually triggered by the user's query
     q_lower = bridged_original.lower()
     expansions = [hint for kw, hint in QUERY_EXPANSION_HINTS.items() if kw in q_lower]
     rewritten = f"{bridged_original} {' '.join(expansions)}".strip() if expansions else None
@@ -205,6 +234,7 @@ def build_advisor_node(
         original_query = (state.get("user_query") or "").strip()
         use_llm = bool(state.get("use_llm", True))
         handoffs = list(state.get("handoff_log", []))
+        prior_usage = state.get("token_usage") or empty_token_usage()
 
         # Guard 1: Reject empty or whitespace-only queries cleanly
         if not original_query:
@@ -230,6 +260,7 @@ def build_advisor_node(
                 "rag_reflection_attempts": 1,
                 "unable_to_verify": fb.model_dump(),
                 "handoff_log": handoffs,
+                "token_usage": prior_usage,
                 "final_response": msg,
                 "messages": [AIMessage(content=msg)],
             }
@@ -277,6 +308,7 @@ def build_advisor_node(
             return {
                 "unable_to_verify": fb.model_dump(),
                 "handoff_log": handoffs,
+                "token_usage": prior_usage,
                 "final_response": f"Unable to verify: {fb.reason}",
                 "messages": [AIMessage(content=f"Unable to verify: {fb.reason}")],
             }
@@ -316,6 +348,7 @@ def build_advisor_node(
                 "curriculum_answer": structured_refusal.model_dump(),
                 "unable_to_verify": fb.model_dump(),
                 "handoff_log": handoffs,
+                "token_usage": prior_usage,
                 "final_response": structured_refusal.answer,
                 "messages": [AIMessage(content=structured_refusal.answer)],
             }
@@ -341,12 +374,13 @@ def build_advisor_node(
             for c in distinct_chunks
         ]
 
-        # Synthesize grounded response strictly from retrieved Sprints chunks (Groq LLM when enabled)
         context_block = "\n\n".join(
             f"[{c.sprint} | {c.module} | source={c.source}]\n{c.content}" for c in distinct_chunks
         )
-        llm_answer = (
-            call_groq_llm(
+        llm_answer: str | None = None
+        llm_usage = empty_token_usage()
+        if use_llm:
+            llm_answer, llm_usage = call_groq_llm_with_usage(
                 system_prompt=(
                     "You are the Sprints Curriculum Advisor Agent in Cairo. Answer the learner's "
                     "question concisely, completely, and accurately using ONLY the provided Sprints "
@@ -359,9 +393,8 @@ def build_advisor_node(
                 temperature=0.15,
                 max_tokens=1024,
             )
-            if use_llm
-            else None
-        )
+
+        merged_usage = merge_token_usage(prior_usage, llm_usage)
 
         if llm_answer:
             answer_text = (
@@ -373,8 +406,7 @@ def build_advisor_node(
         else:
             bullet_lines: list[str] = []
             for c in distinct_chunks:
-                body_lines = [ln.strip() for ln in c.content.splitlines()[1:] if ln.strip()]
-                snippet = " ".join(body_lines[:5]).strip() or c.content[:360]
+                snippet = _clean_snippet(c.content, max_chars=950)
                 bullet_lines.append(f"- **[{c.sprint} | {c.module}]**: {snippet}")
 
             mode_label = "Deterministic Local Mode" if not use_llm else "Offline Fallback"
@@ -404,6 +436,7 @@ def build_advisor_node(
                     "retrieval_latency_ms": total_latency_ms,
                     "reflection_attempts": attempts,
                     "citations": [c.model_dump() for c in citations],
+                    "embedding_backend": vectorstore.embedding_backend,
                 },
                 status="completed",
             ).model_dump()
@@ -424,6 +457,7 @@ def build_advisor_node(
             "rag_reflection_attempts": attempts,
             "curriculum_answer": structured_answer.model_dump(),
             "handoff_log": handoffs,
+            "token_usage": merged_usage,
             "final_response": structured_answer.answer,
             "messages": [AIMessage(content=structured_answer.answer)],
         }
