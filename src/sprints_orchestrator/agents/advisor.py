@@ -305,7 +305,8 @@ def build_advisor_node(
             system_prompt=(
                 "You are the Sprints Curriculum Advisor Agent in Cairo. Answer the learner's "
                 "question concisely and accurately using ONLY the provided Sprints curriculum "
-                "context. Cite the Sprint and Module names. Do not invent facts."
+                "context. Cite the Sprint and Module names. Do not invent facts. "
+                "Reply in the same language as the learner's question (Arabic if asked in Arabic, English if asked in English)."
             ),
             user_prompt=f"Learner Question: {original_query}\n\nRetrieved Curriculum Context:\n{context_block}",
             temperature=0.15,
