@@ -219,3 +219,53 @@ def test_unknown_learner_graceful_fallback(app: SprintsOrchestratorApp) -> None:
     assert out["interrupted"] is False
     assert out["state"]["unable_to_verify"]["status"] == "Unable to verify"
     assert "Unable to verify" in out["state"]["final_response"]
+
+
+def test_advisor_rejects_out_of_domain_and_empty_queries(app: SprintsOrchestratorApp) -> None:
+    """Quality Bar: Out-of-domain and empty queries return Unable to verify instead of false GROUNDED."""
+    ood = app.run_turn(
+        learner_id="SPR-1001",
+        user_query="Give me a recipe for Egyptian koshary and today's Bitcoin price.",
+        session_suffix="test_ood",
+    )
+    assert ood["state"]["unable_to_verify"]["status"] == "Unable to verify"
+    assert ood["state"]["curriculum_answer"]["grounded"] is False
+    assert "Unable to verify" in ood["state"]["final_response"]
+
+    empty = app.run_turn(
+        learner_id="SPR-1001",
+        user_query="   ",
+        session_suffix="test_empty",
+    )
+    assert empty["state"]["unable_to_verify"]["status"] == "Unable to verify"
+    assert "Empty query" in empty["state"]["final_response"]
+
+
+def test_advisor_multipart_curriculum_query_covers_both_facts(app: SprintsOrchestratorApp) -> None:
+    """Agentic RAG: Compound multi-module question retrieves both ChromaDB SLA and 3-iteration cap."""
+    out = app.run_turn(
+        learner_id="SPR-1001",
+        user_query=(
+            "What is the maximum latency SLA for ChromaDB retrieval and "
+            "how many iterations is the Evaluator-Optimizer capped at?"
+        ),
+        session_suffix="test_multipart",
+    )
+    ans = out["state"]["final_response"]
+    assert out["state"]["curriculum_answer"]["grounded"] is True
+    assert "1000" in ans
+    assert "3" in ans
+
+
+def test_assessor_syntax_error_does_not_claim_clean_function(app: SprintsOrchestratorApp) -> None:
+    """Assessor: Broken syntax code fails cleanly without falsely praising function definition."""
+    out = app.run_turn(
+        learner_id="SPR-1002",
+        user_query="Grade my broken Python code",
+        submitted_code="def broken(x\n    return x + 1\n",
+        session_suffix="test_syntax_err",
+    )
+    fb = out["state"]["grading_feedback"]
+    assert fb["score"] == 0
+    assert fb["verdict"] == "Fail"
+    assert not any("Clean modular function" in s for s in fb["strengths"])
