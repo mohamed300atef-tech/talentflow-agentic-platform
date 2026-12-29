@@ -28,6 +28,7 @@ class OrchestratorState(TypedDict, total=False):
     submitted_code: str
     test_code: str
     assignment_prompt: str
+    use_llm: bool
 
     # Supervisor routing & standardized inter-agent handoffs (Sprint 2, Module 9)
     route: str
